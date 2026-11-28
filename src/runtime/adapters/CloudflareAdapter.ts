@@ -21,20 +21,32 @@ import { StartupErrorLogging } from '@runtime/StartupErrorLogging';
  * Uses fetch API and handles D1 database, KV storage bindings
  * Sealed namespace for immutability
  */
+// Null body status codes per Fetch spec: hoisted to module scope so it is not
+// re-allocated for every response.
+const NULL_BODY_STATUS_CODES = new Set([101, 204, 205, 304]);
+
+/**
+ * A single source function per isolate keeps Env's identity-keyed cache
+ * effective. The function reads current bindings at call time instead of
+ * closing over the first request's env snapshot.
+ */
+let cachedEnvSource: (() => Record<string, unknown>) | undefined;
+
+const resolveWorkersEnvSource = (): Record<string, unknown> => {
+  const workersEnv = Cloudflare.getWorkersEnv() ?? {};
+  const processEnv = getProcessLike()?.env;
+  if (processEnv === undefined) return workersEnv;
+  return { ...processEnv, ...workersEnv };
+};
+
 export const CloudflareAdapter = Object.freeze({
   /**
    * Create a new Cloudflare adapter instance
    */
   create(config: AdapterConfig): RuntimeAdapter {
-    const workersEnv = Cloudflare.getWorkersEnv();
-    if (workersEnv !== null) {
-      const processEnv = getProcessLike()?.env;
-      const resolveEnvSource = (): Record<string, unknown> => {
-        if (processEnv === undefined) return workersEnv;
-        return { ...processEnv, ...workersEnv };
-      };
-
-      Env.setSource(resolveEnvSource);
+    if (Cloudflare.getWorkersEnv() !== null) {
+      cachedEnvSource ??= resolveWorkersEnvSource;
+      Env.setSource(cachedEnvSource);
     }
     const logger = config.logger ?? createDefaultLogger();
 
@@ -253,10 +265,6 @@ function formatCloudflareResponse(response: PlatformResponse): Response {
       headers.set(key, value);
     }
   }
-
-  // Null body status codes per Fetch spec
-  // These statuses must not have a body; Workers runtime warns if body is non-null
-  const NULL_BODY_STATUS_CODES = new Set([101, 204, 205, 304]);
 
   let body: string | ReadableStream<Uint8Array> | null = null;
   if (

@@ -19,9 +19,14 @@ const getD1Binding = (config: DatabaseConfig): ID1Database | null => {
   if (config.d1 !== undefined && config.d1 !== null) return config.d1;
 
   const env = getWorkersEnv();
-  const candidateNames = ['DB', 'zintrust_db', getWorkersVar('D1_BINDING') ?? ''].filter(
-    (name, idx, arr) => name.trim() !== '' && arr.indexOf(name) === idx
-  );
+  // Keep the legacy names first so existing deployments keep their precedence;
+  // `ZIN_DB` is the name used by the scaffold/benchmark wrangler configs.
+  const candidateNames = [
+    'DB',
+    'zintrust_db',
+    getWorkersVar('D1_BINDING') ?? '',
+    'ZIN_DB',
+  ].filter((name, idx, arr) => name.trim() !== '' && arr.indexOf(name) === idx);
 
   if (env !== null) {
     for (const name of candidateNames) {
@@ -43,13 +48,24 @@ const getKVBinding = (bindingName?: string): KVNamespace | null => {
   const env = getWorkersEnv();
   if (env === null) return null;
 
-  const resolvedName =
+  const explicitName =
     typeof bindingName === 'string' && bindingName.trim() !== ''
       ? bindingName
-      : getWorkersVar('KV_NAMESPACE') ?? 'CACHE';
+      : getWorkersVar('KV_NAMESPACE');
 
-  const kv = env[resolvedName] as KVNamespace | undefined;
-  return kv ?? null;
+  // An explicit binding name still wins outright; `CACHE` remains the first
+  // default and `ZIN_KV` is added for scaffold/benchmark deployments.
+  if (explicitName !== null) {
+    const kv = env[explicitName] as KVNamespace | undefined;
+    return kv ?? null;
+  }
+
+  for (const name of ['CACHE', 'ZIN_KV']) {
+    const kv = env[name] as KVNamespace | undefined;
+    if (kv !== undefined && kv !== null) return kv;
+  }
+
+  return null;
 };
 
 const getR2Binding = (bindingName?: string): unknown => {
