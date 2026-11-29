@@ -75,10 +75,23 @@ export type ValidatedRequest<
  * Refactored to Functional Object pattern
  */
 /**
+ * Resolve the request path from a raw URL. Equivalent to `url.split('?')[0]`
+ * but without allocating an intermediate array.
+ */
+const resolvePath = (url: string | undefined): string => {
+  if (url === undefined) return '/';
+  const questionIndex = url.indexOf('?');
+  return questionIndex === -1 ? url : url.slice(0, questionIndex);
+};
+
+/**
  * Parse query string from URL
  */
 const parseQuery = (urlStr: string): Record<string, string | string[]> => {
   const query: Record<string, string | string[]> = {};
+  const questionIndex = urlStr.indexOf('?');
+  if (questionIndex === -1) return query;
+
   const url = new URL(urlStr, 'http://localhost');
   url.searchParams.forEach((value, key) => {
     const existing = query[key];
@@ -113,6 +126,8 @@ type RequestState = {
     params?: unknown;
     headers?: unknown;
   };
+  _cachedPath: string;
+  _cachedPathUrl: string | undefined;
   _cachedData?: Record<string, unknown>;
 };
 
@@ -124,6 +139,8 @@ const createRequestState = (req: http.IncomingMessage): RequestState => {
     body: null,
     bodyRecord: {},
     validated: {},
+    _cachedPath: resolvePath(req.url),
+    _cachedPathUrl: req.url,
     _cachedData: undefined,
   };
 };
@@ -181,7 +198,10 @@ const createRequestProperties = (
 /**
  * Create HTTP method helpers
  */
-function createHttpHelpers(req: http.IncomingMessage): {
+function createHttpHelpers(
+  req: http.IncomingMessage,
+  state: RequestState
+): {
   getMethod: () => string;
   getPath: () => string;
   getHeaders: () => http.IncomingHttpHeaders;
@@ -195,7 +215,11 @@ function createHttpHelpers(req: http.IncomingMessage): {
     },
     getPath(): string {
       const url = req.url;
-      return url === undefined ? '/' : url.split('?')[0];
+      if (url !== state._cachedPathUrl) {
+        state._cachedPathUrl = url;
+        state._cachedPath = resolvePath(url);
+      }
+      return state._cachedPath;
     },
     getHeaders(): http.IncomingHttpHeaders {
       return req.headers;
@@ -332,13 +356,13 @@ const createRequestMethods = (
   context: Record<string, unknown>
 ): Omit<IRequest, 'sessionId' | 'user' | 'params' | 'body' | 'validated' | 'context'> => {
   return {
-    ...createHttpHelpers(req),
+    ...createHttpHelpers(req, state),
     ...createParameterHelpers(state, query),
     ...createBodyHelpers(state, req),
     ...createFileHelpers(() => {
       // Create a complete request object for file handlers
       const completeRequest = {
-        ...createHttpHelpers(req),
+        ...createHttpHelpers(req, state),
         ...createParameterHelpers(state, query),
         ...createBodyHelpers(state, req),
         ...createDataHelpers(state, query),

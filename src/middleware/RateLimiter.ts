@@ -16,6 +16,8 @@ import {
 import type { Middleware } from '@middleware/MiddlewareStack';
 
 export interface RateLimitOptions {
+  /** Master switch (RATE_LIMIT_ENABLED). Defaults to the env value at import. */
+  enabled?: boolean;
   windowMs: number; // Time window in milliseconds
   maxRequests: number; // Max requests per window
   message?: string;
@@ -257,6 +259,7 @@ const resolveClientKey = (req: IRequest): string => {
 };
 
 const DEFAULT_OPTIONS: RateLimitOptions = {
+  enabled: Env.getBool('RATE_LIMIT_ENABLED', true),
   windowMs: 60 * 1000, // 1 minute
   maxRequests: 100, // 100 requests per minute
   message: 'Too many requests, please try again later.',
@@ -369,6 +372,11 @@ export const RateLimiter = Object.freeze({
    */
   create(options: RateLimitOptions = DEFAULT_OPTIONS): Middleware {
     const config = { ...DEFAULT_OPTIONS, ...options };
+    if (config.enabled === false) {
+      return async (_req: IRequest, _res: IResponse, next: () => Promise<void>): Promise<void> => {
+        await next();
+      };
+    }
 
     const { storeName, store } = resolveStore(config.store);
     const useMemoryInstanceStore = storeName === 'memory';

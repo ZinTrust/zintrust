@@ -55,6 +55,7 @@ const createValidationError = (message: string): Error & { statusCode: number; c
 };
 
 const loadCloudflareWorker = async (): Promise<CloudflareDefaultExport> => {
+  // Keep this import lazy: tests mock the module at call time.
   const module = (await import('@functions/cloudflare')) as CloudflareWorkerModule;
   if (typeof module.fetch === 'function') {
     return module;

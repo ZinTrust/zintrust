@@ -4,6 +4,7 @@
  * Zero-dependency implementation replacing helmet/cors
  */
 
+import { Env } from '@config/env';
 import { securityConfig } from '@config/security';
 import { isNullish, isUndefinedOrNull } from '@helper/index';
 import type { IRequest } from '@http/Request';
@@ -11,7 +12,12 @@ import type { IResponse } from '@http/Response';
 import type { Middleware } from '@middleware/MiddlewareStack';
 
 export interface SecurityOptions {
+  /** Master switch for helmet-style headers (HELMET_ENABLED). */
+  helmet?: boolean;
+  /** X-XSS-Protection header switch (XSS_ENABLED). */
+  xss?: boolean;
   hsts?: {
+    enabled?: boolean;
     maxAge?: number;
     includeSubDomains?: boolean;
     preload?: boolean;
@@ -177,10 +183,20 @@ const applyCorsHeaders = (
   }
 };
 
+const RAW_HSTS_MAX_AGE = Env.get('HSTS_MAX_AGE', '');
+
 const DEFAULT_OPTIONS: SecurityOptions = {
+  helmet: securityConfig?.helmet?.enabled ?? true,
+  xss: securityConfig?.xss?.enabled ?? true,
   hsts: {
-    maxAge: 15552000, // 180 days
-    includeSubDomains: true,
+    enabled: securityConfig?.helmet?.hsts?.enabled ?? true,
+    // Keep the historical 180-day fallback when HSTS_MAX_AGE is unset;
+    // securityConfig's own default is one year.
+    maxAge:
+      RAW_HSTS_MAX_AGE.trim() === ''
+        ? 15552000
+        : (securityConfig?.helmet?.hsts?.maxAge ?? 15552000),
+    includeSubDomains: securityConfig?.helmet?.hsts?.includeSubDomains ?? true,
     preload: false,
   },
   frameguard: {
@@ -224,6 +240,8 @@ const DEFAULT_OPTIONS: SecurityOptions = {
 
 const mergeSecurityOptions = (options: SecurityOptions): SecurityOptions => {
   return {
+    helmet: options.helmet ?? DEFAULT_OPTIONS.helmet,
+    xss: options.xss ?? DEFAULT_OPTIONS.xss,
     hsts: { ...DEFAULT_OPTIONS.hsts, ...options.hsts },
     frameguard: { ...DEFAULT_OPTIONS.frameguard, ...options.frameguard },
     cors: { ...DEFAULT_OPTIONS.cors, ...options.cors },
@@ -232,7 +250,7 @@ const mergeSecurityOptions = (options: SecurityOptions): SecurityOptions => {
 };
 
 function applyHsts(res: IResponse, hsts?: SecurityOptions['hsts']): void {
-  if (!hsts) return;
+  if (!hsts || hsts.enabled === false) return;
 
   let headerValue = `max-age=${hsts.maxAge}`;
   if (hsts.includeSubDomains ?? false) headerValue += '; includeSubDomains';
@@ -371,11 +389,16 @@ export const SecurityMiddleware = Object.freeze({
     const config = mergeSecurityOptions(options);
 
     return async (req: IRequest, res: IResponse, next: () => Promise<void>): Promise<void> => {
-      applyHsts(res, config.hsts);
-      applyFrameguard(res, config.frameguard);
-      applyNoSniff(res);
-      applyReferrerPolicy(res);
-      applyCsp(res, resolveRequestCsp(config.csp, req.getPath()));
+      if (config.helmet !== false) {
+        applyHsts(res, config.hsts);
+        applyFrameguard(res, config.frameguard);
+        applyNoSniff(res);
+        applyReferrerPolicy(res);
+        applyCsp(res, resolveRequestCsp(config.csp, req.getPath()));
+      }
+      // X-XSS-Protection is emitted here (not only in boot/Server) so Workers
+      // requests get the same header and XSS_ENABLED controls both runtimes.
+      if (config.xss !== false) res.setHeader('X-XSS-Protection', '1; mode=block');
 
       const preflightHandled = applyCors(req, res, config.cors);
       if (preflightHandled) return;

@@ -20,7 +20,11 @@ import { registerDatabasesFromRuntimeConfig } from '@orm/DatabaseRuntimeRegistra
 import { registerMasterRoutes, tryImportOptional } from '@registry/registerRoute';
 import type { IShutdownManager } from '@registry/type';
 import { registerWorkerShutdownHook } from '@registry/worker';
-import { StartupConfigFile, StartupConfigFileRegistry } from '@runtime/StartupConfigFileRegistry';
+import {
+  StartupConfigFile,
+  StartupConfigFileRegistry,
+  type StartupConfigFileTypes,
+} from '@runtime/StartupConfigFileRegistry';
 import {
   SocketFeature,
   type SocketRouteRegistrar,
@@ -785,6 +789,17 @@ const initializeRuntimeRoutes = async (params: LifecycleParams): Promise<void> =
   }
 };
 
+const STARTUP_CONFIG_FILES: ReadonlyArray<StartupConfigFileTypes> = Object.freeze([
+  StartupConfigFile.Middleware,
+  StartupConfigFile.Cache,
+  StartupConfigFile.Database,
+  StartupConfigFile.Queue,
+  StartupConfigFile.Storage,
+  StartupConfigFile.Mail,
+  StartupConfigFile.Broadcast,
+  StartupConfigFile.Notification,
+]);
+
 const createBootLifecycle = (params: LifecycleParams): (() => Promise<void>) => {
   return async (): Promise<void> => {
     if (params.getBooted()) return;
@@ -809,20 +824,24 @@ const createBootLifecycle = (params: LifecycleParams): (() => Promise<void>) => 
       });
     }
 
-    await StartupConfigFileRegistry.preload([
-      StartupConfigFile.Middleware,
-      StartupConfigFile.Cache,
-      StartupConfigFile.Database,
-      StartupConfigFile.Queue,
-      StartupConfigFile.Storage,
-      StartupConfigFile.Mail,
-      StartupConfigFile.Broadcast,
-      StartupConfigFile.Notification,
-    ]);
+    // Start the async config file load right after fail-fast validation and
+    // await it at the first registry-backed consumer below. Config factories
+    // read the registry synchronously and cache their result, so the await
+    // cannot move past health checks/registration without changing behavior.
+    const startupConfigPreload = StartupConfigFileRegistry.preload(STARTUP_CONFIG_FILES);
+    // Keep a synchronous failure below from turning a pending config load into
+    // an unhandled rejection; the original promise is still awaited below.
+    void startupConfigPreload.catch(() => undefined);
 
     FeatureFlags.initialize();
+    await startupConfigPreload;
     await StartupHealthChecks.assertHealthy();
     await registerFromRuntimeConfig();
+
+    // Artifact directories and socket/trace/worker/gateway route registration
+    // stay eager: they are observable boot side effects (created directories,
+    // registered dashboard/RPC routes) and several consumers assume they are
+    // ready as soon as `app.boot()` resolves, including the Workers kernel.
     await initializeRuntimeRoutes(params);
 
     Logger.info('✅ Application booted successfully');

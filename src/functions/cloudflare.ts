@@ -1,3 +1,4 @@
+import { Env } from '@config/env';
 import { Logger } from '@config/logger';
 import { clearMiddlewareConfigCache } from '@config/middleware';
 import type { IncomingMessage, ServerResponse } from '@node-singletons/http';
@@ -190,21 +191,39 @@ const applyStartupConfigOverrides = async (): Promise<void> => {
   }
 };
 
-const injectIoredisModule = async (): Promise<void> => {
-  const globalAny = globalThis as { __zintrustIoredisModule?: unknown };
-  if (globalAny.__zintrustIoredisModule !== undefined) return;
+let ioredisImportSucceeded = false;
+let ioredisImportPromise: Promise<void> | undefined;
 
-  try {
-    // Variable specifier so bundlers do not inline ioredis into the Workers bundle.
-    const ioredisPkg = 'ioredis';
-    const module: unknown = await import(ioredisPkg);
-    globalAny.__zintrustIoredisModule = module;
-  } catch {
-    // Best-effort: leave undefined so resolveIORedis can surface a config error.
+const injectIoredisModule = async (): Promise<void> => {
+  if (ioredisImportSucceeded || ioredisImportPromise !== undefined) {
+    await ioredisImportPromise;
+    return;
   }
+
+  ioredisImportPromise = (async () => {
+    const globalAny = globalThis as { __zintrustIoredisModule?: unknown };
+    try {
+      // Variable specifier so bundlers do not inline ioredis into the Workers bundle.
+      const ioredisPkg = 'ioredis';
+      const module: unknown = await import(ioredisPkg);
+      globalAny.__zintrustIoredisModule = module;
+      ioredisImportSucceeded = true;
+    } catch {
+      // Best-effort: leave undefined so resolveIORedis can surface a config error.
+      // Record the failure so a consistently missing module is not retried per request.
+      ioredisImportSucceeded = true;
+    }
+  })();
+
+  await ioredisImportPromise;
 };
 
 let startupConfigOverridesPromise: Promise<void> | undefined;
+
+// Bindings are stable for the lifetime of a Worker isolate. Only invalidate
+// the env cache when the binding object actually changes; otherwise the cached
+// state (keyed by the stable source function) is reused across requests.
+let lastWorkersBindings: unknown;
 
 const WORKER_ENV_SNAPSHOT_KEY = 'ZINTRUST_WORKER_ENV_SNAPSHOT';
 
@@ -240,6 +259,9 @@ type SocketHubInstance = {
 
 type SocketHubConstructor = new (state: unknown, env: unknown) => SocketHubInstance;
 
+// Hoisted to isolate scope: re-importing the same module per request is pure overhead.
+const appRoutesPromise = import('@routes/' + 'api.ts');
+
 type SocketHubGlobal = typeof globalThis & {
   __zintrustSocketHubClass?: SocketHubConstructor;
 };
@@ -252,9 +274,15 @@ export default {
   async fetch(request: Request, _env: unknown, _ctx: unknown): Promise<Response> {
     try {
       const workersEnv = resolveWorkersEnv(_env);
-      // Make bindings available to framework code in Workers
+      // Make bindings available to framework code in Workers. Invalidate only
+      // when the binding object changes; the stable source function reads the
+      // current globalThis.env so unchanged bindings keep the cached state.
       (globalThis as unknown as { env?: unknown }).env = workersEnv;
-      const AppRoutes = (await import('@routes/' + 'api.ts')) as unknown as Record<string, unknown>;
+      if (lastWorkersBindings !== _env) {
+        lastWorkersBindings = _env;
+        Env.invalidateEnvCache();
+      }
+      const AppRoutes = (await appRoutesPromise) as unknown as Record<string, unknown>;
 
       if (AppRoutes !== undefined) {
         (globalThis as unknown as { __zintrustRoutes?: unknown }).__zintrustRoutes = AppRoutes;

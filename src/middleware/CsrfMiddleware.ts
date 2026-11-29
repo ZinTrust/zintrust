@@ -18,6 +18,8 @@ import { CsrfTokenManager } from '@security/CsrfTokenManager';
 import { SessionManager } from '@session/SessionManager';
 
 export interface CsrfOptions {
+  /** Master switch (CSRF_ENABLED). Defaults to securityConfig.csrf.enabled. */
+  enabled?: boolean;
   cookieName?: string;
   headerName?: string;
   bodyKey?: string;
@@ -39,6 +41,7 @@ export interface CsrfOptions {
 }
 
 const DEFAULT_OPTIONS: CsrfOptions = {
+  enabled: securityConfig?.csrf?.enabled ?? true,
   cookieName: 'XSRF-TOKEN',
   headerName: 'X-CSRF-Token',
   bodyKey: '_csrf',
@@ -103,6 +106,11 @@ export const CsrfMiddleware = Object.freeze({
    */
   create(options: CsrfOptions = {}): Middleware {
     const config = { ...DEFAULT_OPTIONS, ...options };
+    if (config.enabled === false) {
+      return async (_req: IRequest, _res: IResponse, next: () => Promise<void>): Promise<void> => {
+        await next();
+      };
+    }
     const cookieSecure = options.cookieSecure ?? securityConfig.csrf.cookieSecure;
     const skipMatchers = compileSkipPatterns(config.skipPaths);
     const manager = CsrfTokenManager.create();

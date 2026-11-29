@@ -250,4 +250,26 @@ describe('CloudflareAdapter', () => {
     expect(response.status).toBe(200);
     expect(response.body).not.toBeNull();
   });
+
+  it('registers the env source only once per isolate', async () => {
+    const setSource = vi.fn();
+    vi.doMock('@config/env', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('@config/env')>();
+      return { ...actual, Env: { ...actual.Env, setSource } };
+    });
+    vi.resetModules();
+
+    (globalThis as unknown as { env?: Record<string, unknown> }).env = {
+      APP_NAME: 'Isolate App',
+    };
+    const CF = (await import('@/runtime/adapters/CloudflareAdapter')).CloudflareAdapter;
+    CF.create({ handler: async () => undefined });
+    CF.create({ handler: async () => undefined });
+
+    // The source is registered once; reading still observes current bindings
+    // because the source function is called at read time, not snapshotted.
+    expect(setSource).toHaveBeenCalledTimes(1);
+    (globalThis as unknown as { env?: Record<string, unknown> }).env = undefined;
+    vi.doUnmock('@config/env');
+  });
 });

@@ -33,7 +33,6 @@ const setSecurityHeaders = (res: http.ServerResponse): void => {
   res.setHeader(HTTP_HEADERS.X_POWERED_BY, 'ZinTrust');
   res.setHeader(HTTP_HEADERS.X_CONTENT_TYPE_OPTIONS, 'nosniff');
   res.setHeader(HTTP_HEADERS.X_FRAME_OPTIONS, 'SAMEORIGIN');
-  res.setHeader(HTTP_HEADERS.X_XSS_PROTECTION, '1; mode=block');
   res.setHeader(HTTP_HEADERS.REFERRER_POLICY, 'no-referrer');
 };
 
