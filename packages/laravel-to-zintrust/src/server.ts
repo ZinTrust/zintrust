@@ -279,6 +279,9 @@ const registerVerifyTools = (server: McpServer): void => {
     async ({ manifestId, targetPath }) => withManifest(manifestId, (manifest) => resumePlan(manifest, targetPath))
   );
 
+};
+
+const registerReviewTools = (server: McpServer): void => {
   server.registerTool(
     'mapping_coverage',
     {
@@ -432,6 +435,7 @@ export const buildServer = (): McpServer => {
   registerLookupTools(server);
   registerGenerateTools(server);
   registerVerifyTools(server);
+  registerReviewTools(server);
   registerCheckpointTools(server);
   registerDocTools(server);
   return server;

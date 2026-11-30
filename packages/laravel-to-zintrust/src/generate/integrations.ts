@@ -109,7 +109,11 @@ export const generateIntegrations = (
     result.needsReview.push({ file: relative, mapping: item.mapping, warnings: item.warnings });
   }
   for (const decision of manifest.manualDecisions) {
-    result.needsReview.push({ file: decision.file ?? decision.id, mapping: decision.reason, warnings: [decision.detail] });
+    result.needsReview.push({
+      file: decision.file ?? decision.id,
+      mapping: decision.reason,
+      warnings: [decision.detail],
+    });
   }
   return result;
 };
