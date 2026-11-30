@@ -12,3 +12,4 @@ To help keep our community welcoming and maintain high code quality, please read
 4. Run `zin qa` before submitting your Pull Request.
 
 We look forward to your contributions!
+w

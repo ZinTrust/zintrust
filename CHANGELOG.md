@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30
+
+### Core
+
+- Fix `JwtAuthMiddleware` swallowing downstream errors: `await next()` now runs outside the token-verification `try/catch`, so errors from route handlers and later middleware propagate to `ErrorHandlerMiddleware` (500 with request ID / trace) instead of being logged as `JWT verification failed` and returned as `401 invalid_token`. Token verification, session checks and context hydration keep their existing 401 behavior, with an explicit early return in the catch.
+- Add `tests/unit/middleware/JwtAuthMiddleware.downstream-errors.test.ts` covering downstream error propagation, the success path, expired/malformed tokens, inactive sessions, and session-store failures during verification.
+
 ## 2026-09-14
 
 ### Core
