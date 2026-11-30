@@ -68,8 +68,22 @@ describe('M0 stdio MCP server', () => {
         'cli_command',
         'load_manifest',
         'list_manifests',
+        'create_migration_plan',
+        'generate_model',
+        'generate_migration',
+        'generate_routes_and_controllers',
+        'generate_jobs_and_workers',
+        'generate_schedules',
+        'generate_integrations',
+        'verify_migration',
+        'migration_status',
+        'resume',
+        'mapping_coverage',
+        'coverage_by_profile',
+        'mark_resolved',
+        'review_item',
       ])
     );
-    expect(names).toHaveLength(11);
+    expect(names).toHaveLength(25);
   });
 });

@@ -70,8 +70,8 @@ const propertyOf = (body: unknown, name: string): unknown => {
   return undefined;
 };
 
-const relationCalls = (body: unknown): Array<{ method: string; related: string }> => {
-  const found: Array<{ method: string; related: string }> = [];
+const relationCalls = (body: unknown): Array<{ method: string; helper: string; related: string }> => {
+  const found: Array<{ method: string; helper: string; related: string }> = [];
   for (const method of nodeList(body).filter((child) => child.kind === 'method')) {
     const methodName = identifierName(method.name) ?? 'unknown';
     walk(method, (node) => {
@@ -83,9 +83,9 @@ const relationCalls = (body: unknown): Array<{ method: string; related: string }
       const first = nodeList(node.arguments)[0];
       const staticLookup = kindOf(first, 'staticlookup');
       const related = shortName(
-        staticLookup === undefined ? identifierName(first) : identifierName(staticLookup.offset)
+        staticLookup === undefined ? identifierName(first) : identifierName(staticLookup.what)
       );
-      found.push({ method: methodName, related: related ?? 'unknown' });
+      found.push({ method: methodName, helper: relation, related: related ?? 'unknown' });
     });
   }
   return found;
@@ -133,7 +133,7 @@ export const extractModels = (parsed: ParsedSource): ManifestItem[] => {
           targetPath: normalizeTargetPath(legacyPath),
           targetSymbol: relation.method,
           confidence: 'high',
-          details: { relation: relation.method, related: relation.related },
+          details: { relation: relation.helper, method: relation.method, related: relation.related },
         })
       );
     }

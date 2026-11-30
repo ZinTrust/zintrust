@@ -11,16 +11,51 @@ const SECRET_KEYS: readonly string[] = Object.freeze([
   'authorization',
 ]);
 
-const redact = (text: string): string =>
-  text
+const MAX_OUTPUT_CHARS = 20000;
+const REDACTED = '[redacted]';
+
+const isSecretKey = (key: string): boolean => {
+  const lower = key.toLowerCase();
+  return SECRET_KEYS.some((part) => lower.includes(part));
+};
+
+const redactValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(redactValue);
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+        key,
+        isSecretKey(key) ? REDACTED : redactValue(child),
+      ])
+    );
+  }
+  return value;
+};
+
+const jsonSlice = (text: string): string | undefined => {
+  const starts = [text.indexOf('{'), text.indexOf('[')].filter((index) => index >= 0);
+  if (starts.length === 0) return undefined;
+  const first = Math.min(...starts);
+  const last = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+  return last > first ? text.slice(first, last + 1) : undefined;
+};
+
+/** Mask secret-valued fields in JSON, or whole lines that look secret in plain text. */
+export const redactSecrets = (text: string): string => {
+  const slice = jsonSlice(text);
+  if (slice !== undefined) {
+    try {
+      return JSON.stringify(redactValue(JSON.parse(slice) as unknown)).slice(0, MAX_OUTPUT_CHARS);
+    } catch {
+      // Fall through to line-based redaction.
+    }
+  }
+  return text
     .split('\n')
-    .map((line) => {
-      const lower = line.toLowerCase();
-      if (SECRET_KEYS.some((key) => lower.includes(key))) return '[redacted]';
-      return line;
-    })
+    .map((line) => (SECRET_KEYS.some((key) => line.toLowerCase().includes(key)) ? REDACTED : line))
     .join('\n')
-    .slice(0, 20000);
+    .slice(0, MAX_OUTPUT_CHARS);
+};
 
 export interface RuntimeInfo {
   available: boolean;
@@ -40,7 +75,7 @@ const runArtisan = (root: string, args: readonly string[]): string | undefined =
     maxBuffer: 1024 * 1024,
   });
   if (result.error !== undefined || result.status !== 0) return undefined;
-  return redact(result.stdout ?? '');
+  return redactSecrets(result.stdout ?? '');
 };
 
 /** Optional read-only artisan introspection. Static analysis never depends on it. */

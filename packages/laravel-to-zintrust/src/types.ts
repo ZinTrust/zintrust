@@ -58,6 +58,7 @@ export interface ManualDecision {
   reason: string;
   file?: string;
   detail: string;
+  resolution?: string;
 }
 
 export interface Manifest {
@@ -75,4 +76,5 @@ export interface Manifest {
   items: ManifestItem[];
   manualDecisions: ManualDecision[];
   parseWarnings: string[];
+  reviews?: Record<string, string>;
 }

@@ -35,6 +35,9 @@ export const makeItem = (input: ItemInput): ManifestItem => {
 
 export const normalizeTargetPath = (relative: string): string => {
   if (relative.startsWith('app/User.php')) return 'app/Models/User.ts';
+  if (/^app\/[^/]+\.php$/.test(relative)) {
+    return `app/Models/${relative.slice('app/'.length).replace(/\.php$/, '.ts')}`;
+  }
   if (relative.startsWith('app/Http/Controllers/')) {
     return `app/Controllers/${relative.slice('app/Http/Controllers/'.length).replace(/\.php$/, '.ts')}`;
   }

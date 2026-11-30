@@ -7,7 +7,7 @@ import { analyzeProject, detectLaravelVersion, parsePhp } from '../src/index.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturePath = (name: string): string => path.join(here, 'fixtures', name);
-const VERSIONS = [6, 8, 10, 12, 13] as const;
+const VERSIONS = [6, 7, 8, 9, 10, 11, 12, 13] as const;
 
 interface Expected {
   major: number;

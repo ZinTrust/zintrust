@@ -5,8 +5,21 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { analyzeProject } from './analyze.js';
 import { listManifests, loadManifest, saveManifest } from './checkpoint.js';
+import { generateIntegrations } from './generate/integrations.js';
+import {
+  createMigrationPlan,
+  generateJobsAndWorkers,
+  generateMigration,
+  generateModel,
+  generateRoutesAndControllers,
+  generateSchedules,
+} from './generate/index.js';
+import { generationCoverageByProfile, mappingCoverage } from './coverage.js';
 import { CLI_COMMANDS, DOC_SLUGS, docUrl, MAPPINGS } from './docs.js';
+import { markResolved, reviewItem } from './review.js';
 import { inspectRuntime } from './runtime.js';
+import { migrationStatus, resumePlan } from './status.js';
+import { verifyMigration } from './verify.js';
 import type { ArtifactKind, Manifest } from './types.js';
 import { detectLaravelVersion } from './version.js';
 
@@ -149,6 +162,191 @@ const registerLookupTools = (server: McpServer): void => {
   );
 };
 
+const withManifest = (
+  manifestId: string,
+  run: (manifest: Manifest) => unknown
+): TextResult => {
+  const manifest = getManifest(manifestId);
+  if (manifest === undefined) return errorResult(`Unknown manifestId: ${manifestId}`);
+  return textResult(JSON.stringify(run(manifest), null, 2));
+};
+
+const registerGenerateTools = (server: McpServer): void => {
+  server.registerTool(
+    'create_migration_plan',
+    {
+      description: 'Return the ordered migration plan for a manifest. Does not write files.',
+      inputSchema: z.object({ manifestId: z.string() }),
+    },
+    async ({ manifestId }) => withManifest(manifestId, createMigrationPlan)
+  );
+
+  const itemGeneration = (
+    toolName: string,
+    description: string,
+    kind: string,
+    run: (manifest: Manifest, itemId: string, targetPath: string, overwrite: boolean) => unknown
+  ): void => {
+    server.registerTool(
+      toolName,
+      {
+        description,
+        inputSchema: z.object({
+          manifestId: z.string(),
+          itemId: z.string().describe(`Item id from list_artifacts (kind: ${kind})`),
+          targetPath: z.string().describe('Path to an existing zin app'),
+          overwrite: z.boolean().optional().default(false),
+        }),
+      },
+      async ({ manifestId, itemId, targetPath, overwrite }) =>
+        withManifest(manifestId, (manifest) => run(manifest, itemId, targetPath, overwrite ?? false))
+    );
+  };
+
+  itemGeneration('generate_model', 'Generate one ZinTrust model from an Eloquent model.', 'model', generateModel);
+  itemGeneration(
+    'generate_migration',
+    'Generate one ZinTrust migration from a Laravel Schema call.',
+    'migration',
+    generateMigration
+  );
+
+  const bulkGeneration = (
+    toolName: string,
+    description: string,
+    run: (manifest: Manifest, targetPath: string, overwrite: boolean) => unknown
+  ): void => {
+    server.registerTool(
+      toolName,
+      {
+        description,
+        inputSchema: z.object({
+          manifestId: z.string(),
+          targetPath: z.string().describe('Path to an existing zin app'),
+          overwrite: z.boolean().optional().default(false),
+        }),
+      },
+      async ({ manifestId, targetPath, overwrite }) =>
+        withManifest(manifestId, (manifest) => run(manifest, targetPath, overwrite ?? false))
+    );
+  };
+
+  bulkGeneration(
+    'generate_routes_and_controllers',
+    'Generate controllers and routes/laravel.ts, then register it in routes/api.ts.',
+    generateRoutesAndControllers
+  );
+  bulkGeneration('generate_jobs_and_workers', 'Generate queue jobs and workers.', generateJobsAndWorkers);
+  bulkGeneration('generate_schedules', 'Generate scheduled tasks.', generateSchedules);
+  bulkGeneration(
+    'generate_integrations',
+    'Generate review stubs for policies, events, listeners, notifications, mail and broadcasts.',
+    generateIntegrations
+  );
+};
+
+const registerVerifyTools = (server: McpServer): void => {
+  server.registerTool(
+    'verify_migration',
+    {
+      description: 'Diff expected routes/schedules against the target app and optionally smoke-test both runtimes and QA.',
+      inputSchema: z.object({
+        manifestId: z.string(),
+        targetPath: z.string(),
+        runtimes: z.boolean().optional().default(true),
+        qa: z.boolean().optional().default(false),
+      }),
+    },
+    async ({ manifestId, targetPath, runtimes, qa }) =>
+      withManifest(manifestId, (manifest) => verifyMigration(manifest, targetPath, { runtimes, qa }))
+  );
+
+  server.registerTool(
+    'migration_status',
+    {
+      description: 'Report generated/missing artifacts and coverage in the target app.',
+      inputSchema: z.object({ manifestId: z.string(), targetPath: z.string() }),
+    },
+    async ({ manifestId, targetPath }) => withManifest(manifestId, (manifest) => migrationStatus(manifest, targetPath))
+  );
+
+  server.registerTool(
+    'resume',
+    {
+      description: 'List the plan items that still need generation.',
+      inputSchema: z.object({ manifestId: z.string(), targetPath: z.string() }),
+    },
+    async ({ manifestId, targetPath }) => withManifest(manifestId, (manifest) => resumePlan(manifest, targetPath))
+  );
+
+  server.registerTool(
+    'mapping_coverage',
+    {
+      description: 'Report the share of inventoried artifacts with a mechanical Laravel to ZinTrust mapping (80% gate).',
+      inputSchema: z.object({ manifestId: z.string() }),
+    },
+    async ({ manifestId }) => withManifest(manifestId, mappingCoverage)
+  );
+
+  server.registerTool(
+    'coverage_by_profile',
+    {
+      description: 'Aggregate generation coverage per Laravel profile across one or more target apps.',
+      inputSchema: z.object({
+        entries: z.array(
+          z.object({
+            manifestId: z.string(),
+            targetPath: z.string(),
+          })
+        ),
+      }),
+    },
+    async ({ entries }) => {
+      const resolved: Array<{ manifest: Manifest; targetPath: string }> = [];
+      for (const entry of entries) {
+        const manifest = getManifest(entry.manifestId);
+        if (manifest === undefined) return errorResult(`Unknown manifestId: ${entry.manifestId}`);
+        resolved.push({ manifest, targetPath: entry.targetPath });
+      }
+      return textResult(JSON.stringify(generationCoverageByProfile(resolved), null, 2));
+    }
+  );
+
+  server.registerTool(
+    'mark_resolved',
+    {
+      description: 'Record a human decision for an unsupported construct and checkpoint the manifest.',
+      inputSchema: z.object({
+        manifestId: z.string(),
+        decisionId: z.string(),
+        resolution: z.string(),
+        stateDir: z.string(),
+      }),
+    },
+    async ({ manifestId, decisionId, resolution, stateDir }) =>
+      withManifest(manifestId, (manifest) =>
+        markResolved(manifest, decisionId, resolution, stateDir, manifest.source.root)
+      )
+  );
+
+  server.registerTool(
+    'review_item',
+    {
+      description: 'Record a review note for a generated artifact and checkpoint the manifest.',
+      inputSchema: z.object({
+        manifestId: z.string(),
+        itemId: z.string(),
+        note: z.string(),
+        stateDir: z.string(),
+      }),
+    },
+    async ({ manifestId, itemId, note, stateDir }) =>
+      withManifest(manifestId, (manifest) =>
+        reviewItem(manifest, itemId, note, stateDir, manifest.source.root)
+      )
+  );
+};
+
 const registerCheckpointTools = (server: McpServer): void => {
   server.registerTool(
     'load_manifest',
@@ -232,6 +430,8 @@ export const buildServer = (): McpServer => {
   const server = new McpServer({ name: 'laravel-to-zintrust', version: '0.1.0' });
   registerAnalyzeTools(server);
   registerLookupTools(server);
+  registerGenerateTools(server);
+  registerVerifyTools(server);
   registerCheckpointTools(server);
   registerDocTools(server);
   return server;

@@ -1,0 +1,19 @@
+{
+  "major": 9,
+  "profile": "classic-8/9",
+  "skeleton": "classic",
+  "counts": {
+    "model": 2,
+    "relationship": 2,
+    "migration": 2,
+    "route": 3,
+    "job": 1,
+    "schedule": 1,
+    "controller": 2,
+    "middleware": 1,
+    "formRequest": 1,
+    "config": 1
+  },
+  "manualDecisions": 1,
+  "parseWarnings": 0
+}

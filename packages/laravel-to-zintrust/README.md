@@ -1,6 +1,6 @@
 # @zintrust/laravel-to-zintrust
 
-Read-only Laravel analyzer and local MCP server for ZinTrust. Point it at a Laravel repository to get an honest inventory, a Laravel → ZinTrust mapping for each artifact, and a list of constructs that need a human decision. It never writes to the Laravel source repo, and it does not generate code yet.
+Laravel analyzer and local MCP server for ZinTrust. Point it at a Laravel repository to get an honest inventory, a Laravel → ZinTrust mapping for each artifact, and a list of constructs that need a human decision. Analysis is read-only; generation writes only into an existing `zin new` app and marks every generated file for review. The Laravel source repo is never modified.
 
 ## Run
 
@@ -26,6 +26,15 @@ Configure an MCP client to launch the built binary `zin-migrate-laravel` (or the
 | `find_unsupported` | Packages, attributes and syntax that need a manual decision |
 | `inspect_laravel_runtime` | Optional read-only `artisan` introspection with timeout and redaction |
 | `load_manifest`, `list_manifests` | Restore and list checkpointed manifests from a state directory |
+| `create_migration_plan` | Ordered plan of artifacts to generate |
+| `generate_model`, `generate_migration` | Generate one model or migration into the target app |
+| `generate_routes_and_controllers` | Generate controllers and `routes/laravel.ts`, then register it in `routes/api.ts` |
+| `generate_jobs_and_workers`, `generate_schedules` | Generate queue handlers and scheduled tasks |
+| `generate_integrations` | Generate review stubs for policies, events, listeners, notifications, mail and broadcasts |
+| `verify_migration` | Diff routes/schedules and smoke-test Node, Workers and QA |
+| `mapping_coverage`, `coverage_by_profile` | Report mapping coverage (80% gate) and generation coverage by Laravel profile |
+| `migration_status`, `resume` | Check generation progress and list what remains |
+| `mark_resolved`, `review_item` | Record human decisions and checkpoint them |
 | `list_doc_pages`, `get_doc_page`, `cli_command` | Offline docs and CLI helpers; full doc text is also available from the docs MCP server |
 
 ## Design notes
@@ -37,4 +46,6 @@ Configure an MCP client to launch the built binary `zin-migrate-laravel` (or the
 - Doc slugs have one source of truth (`src/docs.ts`); `scripts/check-mcp-doc-allowlist.mjs` verifies the docs server mirror.
 - Fixtures in `test/fixtures/laravel-{6,8,10,12,13}` are synthetic. Real-app validation is opt-in via `ZINTRUST_REAL_APPS`.
 
-Code generation and verification are not included in this package yet.
+Generated files carry a `NEEDS REVIEW` header with the source path, target path, Laravel → TypeScript mapping, doc links, confidence and warnings. Existing target files are never replaced unless `overwrite` is explicitly set. Verification (`verify_migration`), checkpoint/resume, human decisions, mapping coverage and per-profile coverage are implemented.
+
+M3 gates: all eight synthetic fixtures pass the 80% mapping-coverage gate, real-app inventories (Laravel 8, 11 and 12, including the ViZO backend) have zero parse failures, and generated code typechecks inside a real `zin new` app and boots under both `zin s` and `zin s --wg`. The full `zin qa` command still reports failures from the base `zin new` scaffold (template lint config, missing QA scripts and template type errors); none originate in generated migration files.
