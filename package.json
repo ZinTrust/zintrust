@@ -276,6 +276,7 @@
     "dev:d1": "wrangler dev --env d1-proxy",
     "dev:kv": "wrangler dev --env kv-proxy",
     "templates:sync": "npm run templates:check && node -e \"console.log('templates:sync is disabled for now (no auto-updates). Update src/templates manually.');\"",
+    "check:mcp-doc-allowlist": "node scripts/check-mcp-doc-allowlist.mjs",
     "templates:check": "tsx src/scripts/TemplateImportsCheck.ts",
     "env:generate": "tsx src/scripts/GenerateEnvArtifacts.ts",
     "git-reload": "git rm -r --cached .  && git add .",
