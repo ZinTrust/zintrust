@@ -61,8 +61,53 @@ const resolvePackage = (selector) => {
   return matchByName ? [matchByName] : [];
 };
 
-const selectedPackages = (buildAll ? packages : resolvePackage(packageSelector)).filter(
-  (pkg) => !excludedPackages.has(pkg)
+const readPackageJson = (dirName) => {
+  const pkgJsonPath = path.join(packagesDir, dirName, 'package.json');
+  return JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'));
+};
+
+const packageNameByDir = new Map(
+  packages.map((dirName) => [dirName, readPackageJson(dirName).name])
+);
+const dirByPackageName = new Map(
+  [...packageNameByDir.entries()].map(([dirName, packageName]) => [packageName, dirName])
+);
+
+const localDependencyDirs = (dirName) => {
+  const pkgJson = readPackageJson(dirName);
+  const names = Object.keys({
+    ...pkgJson.dependencies,
+    ...pkgJson.devDependencies,
+    ...pkgJson.optionalDependencies,
+    ...pkgJson.peerDependencies,
+  });
+  return names
+    .map((name) => dirByPackageName.get(name))
+    .filter((depDir) => typeof depDir === 'string');
+};
+
+const sortPackagesForBuild = (dirs) => {
+  const pending = new Set(dirs);
+  const visiting = new Set();
+  const built = [];
+
+  const visit = (dirName) => {
+    if (!pending.has(dirName) || built.includes(dirName)) return;
+    if (visiting.has(dirName)) return;
+    visiting.add(dirName);
+    for (const depDir of localDependencyDirs(dirName)) visit(depDir);
+    visiting.delete(dirName);
+    built.push(dirName);
+  };
+
+  for (const dirName of [...dirs].sort()) visit(dirName);
+  return built;
+};
+
+const selectedPackages = sortPackagesForBuild(
+  (buildAll ? packages : resolvePackage(packageSelector)).filter(
+    (pkg) => !excludedPackages.has(pkg)
+  )
 );
 
 if (selectedPackages.length === 0) {

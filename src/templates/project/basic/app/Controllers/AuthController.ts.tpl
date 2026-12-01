@@ -5,7 +5,7 @@
 
 import { User } from '@app/Models/User';
 import type { AuthControllerApi, JsonRecord, UserRow } from '@app/Types/controller';
-import type { IRequest, IResponse } from '@zintrust/core';
+import type { IRequest, IResponse, LoginFlowProvider } from '@zintrust/core';
 import {
   Auth,
   ErrorFactory,
@@ -91,10 +91,11 @@ const isLoginFlowUnauthorizedFailure = (error: unknown): boolean => {
 
 const passwordLoginProvider = Object.freeze({
   async identify(
-    input: { email: string },
+    input: unknown,
     context: PasswordLoginContext
   ): Promise<UserRow | null> {
-    const existing = await User.where('email', '=', input.email).first<UserRow>();
+    const email = getString((input as JsonRecord | undefined)?.['email']);
+    const existing = await User.where('email', '=', email).first<UserRow>();
 
     if (existing === null) {
       Logger.warn('AuthController.login: failed login attempt', {
@@ -111,7 +112,7 @@ const passwordLoginProvider = Object.freeze({
 
   async verify(
     identity: UserRow | null,
-    input: { password: string },
+    input: unknown,
     context: PasswordLoginContext
   ) {
     if (identity === null) {
@@ -119,7 +120,7 @@ const passwordLoginProvider = Object.freeze({
     }
 
     const passwordHash = getString(identity.password);
-    const ok = await Auth.compare(input.password, passwordHash);
+    const ok = await Auth.compare(getString((input as JsonRecord | undefined)?.['password']), passwordHash);
     if (!ok) {
       Logger.warn('AuthController.login: failed login attempt', {
         email: context.email,
@@ -162,11 +163,12 @@ async function login(req: IRequest, res: IResponse): Promise<void> {
   const email = getString(body['email']);
   const password = getString(body['password']);
   const ipAddress = req.getRaw().socket.remoteAddress ?? 'unknown';
-  const requestId = typeof req.getHeader === 'function' ? req.getHeader('x-request-id') : undefined;
+  const headerRequestId = typeof req.getHeader === 'function' ? req.getHeader('x-request-id') : undefined;
+  const requestId = typeof headerRequestId === 'string' ? headerRequestId : undefined;
 
   try {
     const result = await LoginFlow.create({
-      provider: passwordLoginProvider,
+      provider: passwordLoginProvider as LoginFlowProvider<PasswordLoginContext>,
       context: Object.freeze({ email, ipAddress, requestId, request: req }),
     })
       .identify({ email })

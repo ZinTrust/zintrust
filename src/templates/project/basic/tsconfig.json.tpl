@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
     "outDir": "./dist",
     "rootDir": "./",
     "module": "ESNext",
@@ -29,6 +30,6 @@
       "@queue/*": ["./app/Tools/queue/*"]
     }
   },
-  "include": ["src/**/*", "app/**/*", "routes/**/*", "database/**/*"],
+  "include": ["src/**/*", "app/**/*", "routes/**/*", "database/**/*", "config/**/*"],
   "exclude": ["node_modules", "dist"]
 }

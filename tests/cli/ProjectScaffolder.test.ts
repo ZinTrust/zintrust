@@ -65,8 +65,12 @@ describe('ProjectScaffolder Templates', () => {
 
     const packageJson = template?.files['package.json'] ?? '';
     expect(packageJson).toContain('"lint": "eslint ."');
+    expect(packageJson).toContain('"test:coverage": "vitest run --coverage"');
+    expect(packageJson).toContain('"type-check": "tsc --noEmit"');
+    expect(packageJson).toContain('SonarQube not configured');
     expect(packageJson).toContain('"@zintrust/governance": "{{governanceVersion}}"');
-    expect(packageJson).toContain('"eslint": "^10.0.0"');
+    expect(packageJson).toContain('"eslint": "^10.9.1"');
+    expect(packageJson).toContain('"@vitest/coverage-v8": "^4.0.16"');
     expect(packageJson).toContain('"tsx": "^4.21.0"');
     expect(packageJson).toContain('"overrides"');
     expect(packageJson).toContain('"@zintrust/core": ">=0.6.0"');
@@ -384,7 +388,7 @@ describe('ProjectScaffolder Scaffolding Execution', () => {
     const workerPlugin = FileGenerator.readFile(
       path.join(projectPath, 'src/zintrust.plugins.wg.ts')
     );
-    expect(workerPlugin).toContain("import { ProjectRuntime } from '@zintrust/core'");
+    expect(workerPlugin).toContain("import { ProjectRuntime } from '@zintrust/core/runtime'");
     expect(workerPlugin).toContain('ProjectRuntime.set({ serviceManifest });');
   });
 

@@ -1,5 +1,3 @@
-import { faker } from '@faker-js/faker';
-
 interface UserFactoryData {
   id: number;
   name: string;
@@ -23,19 +21,26 @@ interface UserFactory {
   create: () => UserFactoryData;
 }
 
-const makeUserData = (): Omit<UserFactoryData, 'deleted_at'> => ({
-  id: faker.number.int({ min: 1, max: 1000 }),
-  name: faker.person.fullName(),
-  email: faker.internet.email(),
-  password: faker.internet.password(),
-  email_verified_at: faker.date.past().toISOString(),
-  active: true,
-  created_at: new Date().toISOString(),
-  updated_at: new Date().toISOString(),
-});
+let nextUserId = 1;
+
+const makeUserData = (): Omit<UserFactoryData, 'deleted_at'> => {
+  const id = nextUserId;
+  nextUserId += 1;
+  const now = new Date().toISOString();
+  return {
+    id,
+    name: `User ${id}`,
+    email: `user${id}@example.com`,
+    password: 'password',
+    email_verified_at: now,
+    active: true,
+    created_at: now,
+    updated_at: now,
+  };
+};
 
 let customData: Record<string, unknown> = {};
-let customStates: Record<string, Record<string, unknown>> = {};
+const customStates: Record<string, Record<string, unknown>> = {};
 
 export const UserFactory = Object.freeze({
   data(data: Record<string, unknown>): UserFactory {

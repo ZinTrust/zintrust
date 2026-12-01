@@ -5,7 +5,7 @@ export interface Seeder {
 }
 
 export const UserSeeder: Seeder = Object.freeze({
-  async run(db: IDatabase): Promise<void> {
+  async run(_db: IDatabase): Promise<void> {
     // Example: Use UserFactory from ../factories/UserFactory
     // const users = UserFactory.count(5);
     // for (const user of users) {

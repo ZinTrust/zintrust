@@ -41,8 +41,7 @@ const resolveBody = (req: IRequest): JsonRecord => {
 
 const getParamCompat = (req: IRequest, name: string): unknown => {
   try {
-    const anyReq = req as unknown as { getParam?: (key: string) => unknown };
-    if (typeof anyReq.getParam === 'function') return anyReq.getParam(name);
+    return req.get(name);
   } catch {
     // ignore
   }
