@@ -16,6 +16,13 @@ export interface ItemInput {
   details?: Record<string, unknown>;
 }
 
+/**
+ * Ids include the source path so same-named siblings stay distinct, while a
+ * semantic extract and a path extract of the same file still share one id.
+ */
+export const artifactId = (kind: string, file: string, symbol: string): string =>
+  `${kind}:${file}:${symbol}`;
+
 export const makeItem = (input: ItemInput): ManifestItem => {
   const mapping = MAPPINGS[input.kind];
   return {

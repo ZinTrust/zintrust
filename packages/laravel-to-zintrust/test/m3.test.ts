@@ -89,12 +89,12 @@ describe('M3 status, resume and review', () => {
     const manifest = analyzeProject(fixture);
     const statusBefore = migrationStatus(manifest, target);
     expect(statusBefore.generated).toBe(0);
-    expect(resumePlan(manifest, target)).toContain('model:User');
-    generateModel(manifest, 'model:User', target, false);
+    expect(resumePlan(manifest, target)).toContain('model:app/User.php:User');
+    generateModel(manifest, 'model:app/User.php:User', target, false);
     const statusAfter = migrationStatus(manifest, target);
     expect(statusAfter.generated).toBe(2);
     expect(statusAfter.byKind.model.generated).toBe(1);
-    expect(resumePlan(manifest, target)).not.toContain('model:User');
+    expect(resumePlan(manifest, target)).not.toContain('model:app/User.php:User');
     expect(statusAfter.coveragePercent).toBeGreaterThan(0);
   });
 
@@ -106,10 +106,43 @@ describe('M3 status, resume and review', () => {
     saveManifest(manifest, stateDir, reviewFixture);
     const decisionId = manifest.manualDecisions[0]?.id ?? '';
     expect(markResolved(manifest, decisionId, 'manual mapping agreed', stateDir, reviewFixture).updated).toBe(true);
-    expect(reviewItem(manifest, 'model:User', 'verified by hand', stateDir, reviewFixture).updated).toBe(true);
+    expect(reviewItem(manifest, 'model:app/Models/User.php:User', 'verified by hand', stateDir, reviewFixture).updated).toBe(true);
     const reloaded = loadManifest(manifest.manifestId, stateDir);
-    expect(reloaded?.reviews?.['model:User']).toBe('verified by hand');
+    expect(reloaded?.reviews?.['model:app/Models/User.php:User']).toBe('verified by hand');
     const content = readFileSync(path.join(stateDir, 'manifests', `${manifest.manifestId}.json`), 'utf8');
     expect(content).toContain('manual mapping agreed');
+  });
+
+  it('requires every job file and keeps unplanned artifact kinds on the resume list', () => {
+    const target = makeTarget(JSON.stringify({ routes: [] }), JSON.stringify([]));
+    const manifest = analyzeProject(fixture);
+    const jobId = 'job:app/Jobs/SendWelcomeEmail.php:SendWelcomeEmail';
+    mkdirSync(path.join(target, 'app', 'Jobs'), { recursive: true });
+    writeFileSync(path.join(target, 'app', 'Jobs', 'SendWelcomeEmail.ts'), 'export {}\n');
+    expect(migrationStatus(manifest, target).byKind.job?.generated).toBe(0);
+    expect(resumePlan(manifest, target)).toContain(jobId);
+
+    mkdirSync(path.join(target, 'app', 'Workers'), { recursive: true });
+    writeFileSync(path.join(target, 'app', 'Workers', 'SendWelcomeEmailWorker.ts'), 'export {}\n');
+    expect(migrationStatus(manifest, target).byKind.job?.generated).toBe(1);
+    expect(resumePlan(manifest, target)).not.toContain(jobId);
+
+    const sample = manifest.items[0];
+    expect(sample).toBeDefined();
+    if (sample === undefined) return;
+    const eventId = 'event:app/Events/PostCreated.php:PostCreated';
+    const withEvent = {
+      ...manifest,
+      items: [
+        ...manifest.items,
+        {
+          ...sample,
+          id: eventId,
+          kind: 'event' as const,
+          target: { path: 'app/Events/PostCreated.ts', symbol: 'PostCreated' },
+        },
+      ],
+    };
+    expect(resumePlan(withEvent, target)).toContain(eventId);
   });
 });

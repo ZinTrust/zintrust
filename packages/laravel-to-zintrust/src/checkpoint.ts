@@ -1,4 +1,18 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from 'node:fs';
 import path from 'node:path';
 import type { Manifest } from './types.js';
 
@@ -16,12 +30,54 @@ const canonicalPath = (target: string): string => {
   return path.join(existsSync(current) ? realpathSync(current) : current, ...tail);
 };
 
+/** True when `candidate` lives in `root`. `..state` is a child directory, not a parent segment. */
+const isInsideRoot = (root: string, candidate: string): boolean => {
+  const relative = path.relative(root, canonicalPath(candidate));
+  return (
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
+};
+
+const assertOutsideRepository = (candidate: string, repoPath: string): void => {
+  if (isInsideRoot(realpathSync(repoPath), candidate)) {
+    throw new TypeError('stateDir must not be inside the Laravel source repository');
+  }
+};
+
 const resolveStateDir = (stateDir: string, repoPath: string): string => {
   const resolved = path.resolve(stateDir);
-  const relative = path.relative(realpathSync(repoPath), canonicalPath(resolved));
-  const inside = relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-  if (inside) throw new TypeError('stateDir must not be inside the Laravel source repository');
+  assertOutsideRepository(resolved, repoPath);
   return resolved;
+};
+
+const exclusiveFlags = (): number =>
+  constants.O_CREAT |
+  constants.O_EXCL |
+  constants.O_WRONLY |
+  (typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0);
+
+/** Create a new file without following a pre-existing symlink at the same path. */
+const writeExclusiveFile = (file: string, contents: string): void => {
+  const flags = exclusiveFlags();
+  const openNew = (): number => {
+    try {
+      return openSync(file, flags, 0o600);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST' && code !== 'ELOOP') throw error;
+      const stat = lstatSync(file);
+      if (!stat.isSymbolicLink() && !stat.isFile()) throw error;
+      unlinkSync(file);
+      return openSync(file, flags, 0o600);
+    }
+  };
+  const fd = openNew();
+  try {
+    writeSync(fd, contents);
+  } finally {
+    closeSync(fd);
+  }
 };
 
 /** Atomically persist a manifest outside the Laravel source repo. */
@@ -29,9 +85,11 @@ export const saveManifest = (manifest: Manifest, stateDir: string, repoPath: str
   if (!SAFE_ID.test(manifest.manifestId)) throw new TypeError('Unsafe manifestId');
   const directory = path.join(resolveStateDir(stateDir, repoPath), MANIFESTS_DIR);
   mkdirSync(directory, { recursive: true });
+  assertOutsideRepository(directory, repoPath);
   const target = path.join(directory, `${manifest.manifestId}.json`);
+  assertOutsideRepository(target, repoPath);
   const temporary = `${target}.${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify(manifest, null, 2), 'utf8');
+  writeExclusiveFile(temporary, JSON.stringify(manifest, null, 2));
   renameSync(temporary, target);
   return target;
 };

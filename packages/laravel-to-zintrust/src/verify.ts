@@ -2,6 +2,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Manifest } from './types.js';
+import { zinUri } from './uri.js';
 
 const COMMAND_TIMEOUT_MS = 30_000;
 const RUNTIME_TIMEOUT_MS = 6_000;
@@ -66,8 +67,6 @@ const parseJson = (text: string): unknown => {
 
 const records = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null) : [];
-
-const zinUri = (uri: string): string => uri.replace(/\{([^}?]+)\??\}/g, ':$1');
 
 const normalPath = (value: string): string => {
   let end = value.length;

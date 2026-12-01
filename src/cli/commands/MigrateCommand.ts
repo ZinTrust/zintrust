@@ -17,6 +17,7 @@ import {
 import { EnvFileLoader } from '@cli/utils/EnvFileLoader';
 import { readEnvString } from '@common/ExternalServiceUtils';
 import { databaseConfig } from '@config/database';
+import { Env } from '@config/env';
 import { ErrorFactory } from '@exceptions/ZintrustError';
 import { Migrator } from '@migrations/Migrator';
 import * as path from '@node-singletons/path';
@@ -348,16 +349,13 @@ const warnIfAdapterMissing = (
 const withD1RemoteSqlMode = async <T>(fn: () => Promise<T>): Promise<T> => {
   if (typeof process === 'undefined' || process.env === undefined) return fn();
 
-  const prev = process.env['D1_REMOTE_MODE'];
-  process.env['D1_REMOTE_MODE'] = 'sql';
+  const prev = Env.getOptional('D1_REMOTE_MODE');
+  Env.set('D1_REMOTE_MODE', 'sql');
   try {
     return await fn();
   } finally {
-    if (prev === undefined) {
-      delete process.env['D1_REMOTE_MODE'];
-    } else {
-      process.env['D1_REMOTE_MODE'] = prev;
-    }
+    if (prev === undefined) Env.unset('D1_REMOTE_MODE');
+    else Env.set('D1_REMOTE_MODE', prev);
   }
 };
 

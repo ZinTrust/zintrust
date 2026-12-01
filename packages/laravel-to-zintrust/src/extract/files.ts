@@ -1,5 +1,5 @@
 import { identifierName, isNode, kindOf, nodeList } from '../php/ast.js';
-import { makeItem, normalizeTargetPath } from '../item.js';
+import { artifactId, makeItem, normalizeTargetPath } from '../item.js';
 import type { ArtifactKind, ManifestItem, ParsedSource } from '../types.js';
 
 const PATH_KINDS: ReadonlyArray<{ prefix: string; kind: ArtifactKind }> = Object.freeze([
@@ -33,7 +33,7 @@ export const extractByPath = (parsed: ParsedSource): ManifestItem[] => {
   const name = className(parsed) ?? parsed.file.split('/').pop()?.replace(/\.php$/, '') ?? 'Unknown';
   return [
     makeItem({
-      id: `${match.kind}:${name}`,
+      id: artifactId(match.kind, parsed.file, name),
       kind: match.kind,
       legacyPath: parsed.file,
       file: parsed.file,

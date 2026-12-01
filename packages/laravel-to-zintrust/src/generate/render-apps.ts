@@ -1,5 +1,6 @@
-import { emittedFile, reviewHeader } from './header.js';
 import type { ManifestItem } from '../types.js';
+import { emittedFile, reviewHeader } from './header.js';
+import { zinUri } from '../uri.js';
 
 const toIdent = (value: string): string => {
   const cleaned = value.replace(/[^A-Za-z0-9_]/g, '_');
@@ -75,8 +76,6 @@ const methodFor = (item: ManifestItem): string => {
   if (/:id/.test(uri)) return 'show';
   return 'index';
 };
-
-const zinUri = (uri: string): string => uri.replace(/\{([^}?]+)\??\}/g, ':$1');
 
 const controllerVar = (item: ManifestItem): string => {
   const name = toIdent(item.target.symbol ?? 'Controller');

@@ -2,7 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ErrorHandler } from '@cli/ErrorHandler';
 
-const envState = { NODE_ENV: 'development' };
+const envState = {
+  NODE_ENV: 'development',
+  getOptional: (key: string): string | undefined => process.env[key],
+  set: (key: string, value: string): void => {
+    process.env[key] = value;
+  },
+  unset: (key: string): void => {
+    Reflect.deleteProperty(process.env, key);
+  },
+};
 
 vi.mock('@config/env', () => ({
   Env: envState,

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export interface TargetApp {
@@ -43,11 +43,41 @@ export const preflightTarget = (targetPath: string): TargetApp => {
   return { root };
 };
 
+const pathEscapes = (root: string, candidate: string): boolean => {
+  const relative = path.relative(root, candidate);
+  return relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+};
+
+const assertInsideRoot = (root: string, candidate: string, label: string): void => {
+  if (pathEscapes(root, candidate)) {
+    throw new TypeError(`Target path escapes the app directory: ${label}`);
+  }
+};
+
 export const safeTargetPath = (root: string, relative: string): string => {
-  const target = path.resolve(root, relative);
-  const inside = path.relative(root, target);
-  if (inside === '..' || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)) {
-    throw new TypeError(`Target path escapes the app directory: ${relative}`);
+  const canonicalRoot = realpathSync(root);
+  const target = path.resolve(canonicalRoot, relative);
+  assertInsideRoot(canonicalRoot, target, relative);
+  const parts = path.relative(canonicalRoot, target).split(path.sep).filter((part) => part !== '');
+  let current = canonicalRoot;
+  for (const part of parts) {
+    current = path.join(current, part);
+    let stat: ReturnType<typeof lstatSync> | undefined;
+    try {
+      stat = lstatSync(current);
+    } catch {
+      stat = undefined;
+    }
+    if (stat === undefined) break;
+    if (!stat.isSymbolicLink()) continue;
+    let real: string;
+    try {
+      real = realpathSync(current);
+    } catch {
+      throw new TypeError(`Target path escapes the app directory: ${relative}`);
+    }
+    assertInsideRoot(canonicalRoot, real, relative);
+    current = real;
   }
   return target;
 };

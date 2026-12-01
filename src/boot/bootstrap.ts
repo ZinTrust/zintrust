@@ -31,8 +31,9 @@ const shouldSkipProjectPluginAutoImports = (): boolean => {
 type PluginAutoImportsApi = (typeof import('@runtime/PluginAutoImports'))['PluginAutoImports'];
 
 /**
- * Opt-in deferral of project plugin imports. The official `base` imports stay
- * eager because boot registers drivers/adapters that may depend on them.
+ * Opt-in overlap of project plugin imports with runtime-hook loading.
+ * Those imports register drivers boot consumes, so they still finish before
+ * `app.boot()` even when this flag is on. Official `base` imports stay eager.
  */
 const isPluginAutoImportDeferralEnabled = (): boolean =>
   Env.getBool('ZINTRUST_DEFER_PLUGIN_AUTO_IMPORTS', false);
@@ -359,8 +360,8 @@ const BootstrapFunctions = Object.freeze({
         }
 
         if (isPluginAutoImportDeferralEnabled()) {
-          // Warm the non-boot-critical project plugin imports now and await
-          // them just before the server starts accepting requests.
+          // Overlap registration with the runtime hook load below. Boot still
+          // waits: project plugins register the drivers health checks use.
           deferredProjectPlugins = importProjectPlugins(PluginAutoImports).catch(
             (error: unknown) => {
               Logger.warn('Deferred project plugin auto-import failed', error as Error);
@@ -380,6 +381,10 @@ const BootstrapFunctions = Object.freeze({
         Logger.warn('Project runtime hook loader skipped:', error as Error);
       }
 
+      if (deferredProjectPlugins !== undefined) {
+        await deferredProjectPlugins;
+      }
+
       // Create application instance
       // if (Env.ZINTRUST_PROJECT_ROOT) {
       // }
@@ -396,11 +401,6 @@ const BootstrapFunctions = Object.freeze({
       // Create and start server
       const server = Server.create(app, port, host);
       serverInstance = server;
-
-      // Finish warming deferred project plugins before the first request.
-      if (deferredProjectPlugins !== undefined) {
-        await deferredProjectPlugins;
-      }
 
       // Start listening
       await server.listen();
