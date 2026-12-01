@@ -15,6 +15,8 @@ npm run -s check:mcp-doc-allowlist                          # doc slug sync chec
 
 Configure an MCP client to launch the built binary `zin-migrate-laravel` (or the tsx command above during development) over stdio.
 
+The package also exports an optional ZinTrust CLI command through `./register` (`zin migrate-laravel <repoPath>`), which analyzes a Laravel repo, optionally checkpoints the manifest with `--state-dir`, and optionally generates into an existing app with `--target`. Import `@zintrust/laravel-to-zintrust/register` from a ZinTrust CLI plugin or registry to enable it.
+
 ## Tools
 
 | Tool | Role |
@@ -31,6 +33,7 @@ Configure an MCP client to launch the built binary `zin-migrate-laravel` (or the
 | `generate_routes_and_controllers` | Generate controllers and `routes/laravel.ts`, then register it in `routes/api.ts` |
 | `generate_jobs_and_workers`, `generate_schedules` | Generate queue handlers and scheduled tasks |
 | `generate_integrations` | Generate review stubs for policies, events, listeners, notifications, mail and broadcasts |
+| `generate_auth_and_policies` | Generate JWT/bulletproof auth setup and policy stubs, with Passport/Sanctum/Fortify/2FA decisions |
 | `verify_migration` | Diff routes/schedules and smoke-test Node, Workers and QA |
 | `mapping_coverage`, `coverage_by_profile` | Report mapping coverage (80% gate) and generation coverage by Laravel profile |
 | `migration_status`, `resume` | Check generation progress and list what remains |

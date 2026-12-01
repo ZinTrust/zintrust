@@ -9,8 +9,16 @@ const TRACKED_PACKAGES: ReadonlyArray<{ package: string; reason: string }> = Obj
   { package: 'laravel/fortify', reason: 'Fortify auth scaffolding needs manual feature mapping' },
   { package: 'pragmarx/google2fa', reason: '2FA needs manual MFA flow mapping' },
   { package: 'laravel/horizon', reason: 'Horizon dashboards map only to best-effort queue monitoring' },
+  { package: 'laravel/pulse', reason: 'Pulse metrics need a best-effort monitoring adapter and manual review' },
+  { package: 'laravel/telescope', reason: 'Telescope tracing has no direct ZinTrust dashboard counterpart' },
   { package: 'beyondcode/laravel-websockets', reason: 'Websocket server needs manual transport decision' },
   { package: 'laravel/ai', reason: 'Laravel AI SDK has no ZinTrust counterpart yet' },
+]);
+
+const VECTOR_MARKERS: readonly string[] = Object.freeze([
+  'vectorSearch',
+  'similaritySearch',
+  'embedding',
 ]);
 
 const ATTRIBUTE_NAMES: readonly string[] = Object.freeze([
@@ -70,6 +78,17 @@ export const findUnsupported = (root: string, parsedFiles: ParsedSource[]): Manu
       }
     };
     visit(parsed.ast);
+    for (const marker of VECTOR_MARKERS) {
+      const pattern = new RegExp(`\\b${marker}\\s*\\(`, 'i');
+      if (pattern.test(parsed.source)) {
+        decisions.push({
+          id: `vector-search:${parsed.file}`,
+          reason: `Laravel AI/vector construct ${marker} has no ZinTrust counterpart yet`,
+          file: parsed.file,
+          detail: marker,
+        });
+      }
+    }
   }
   return decisions;
 };

@@ -16,7 +16,7 @@ Every artifact carries a confidence level, a source snippet, a target path, a pl
 
 1. **Analyze.** Point the tool at a Laravel repository. Version detection uses `composer.lock`, `composer.json` and directory layout, so Laravel 6 through 13 are handled with the same output shape.
 2. **Review mappings.** Inspect each artifact and record decisions for anything the tool flagged. Manifests can be checkpointed outside the source repo and resumed later.
-3. **Generate.** Generate models, migrations, controllers, routes, jobs, workers, schedules and integration stubs into the target ZinTrust app. Generated files contain a `NEEDS REVIEW` header showing the source file, target file and mapping beside the code.
+3. **Generate.** Generate models, migrations, controllers, routes, jobs, workers, schedules, auth setup, policies and integration stubs into the target ZinTrust app. Generated files contain a `NEEDS REVIEW` header showing the source file, target file and mapping beside the code. Passport, Sanctum, Fortify and 2FA setups stay as recorded manual decisions.
 4. **Verify.** Compare expected routes and schedules against `zin routes --json` and `zin schedule:list --json`, then smoke-test `zin s` and `zin s --wg` and run `zin qa`. Use `mapping_coverage` to check that at least 80% of inventoried artifacts have a mechanical mapping, and `coverage_by_profile` to see generation progress per Laravel profile.
 
 ## Safety rules

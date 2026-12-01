@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { analyzeProject } from './analyze.js';
 import { listManifests, loadManifest, saveManifest } from './checkpoint.js';
+import { generateAuthAndPolicies } from './generate/auth.js';
 import { generateIntegrations } from './generate/integrations.js';
 import {
   createMigrationPlan,
@@ -242,6 +243,11 @@ const registerGenerateTools = (server: McpServer): void => {
     'generate_integrations',
     'Generate review stubs for policies, events, listeners, notifications, mail and broadcasts.',
     generateIntegrations
+  );
+  bulkGeneration(
+    'generate_auth_and_policies',
+    'Generate JWT/bulletproof auth setup and policy stubs with explicit package decisions.',
+    generateAuthAndPolicies
   );
 };
 
