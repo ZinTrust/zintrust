@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/laravel-to-zintrust",
-  "version": "0.1.0",
+  "version": "4.5.0",
   "description": "Read-only Laravel analyzer and MCP tools for migrating Laravel apps to ZinTrust",
   "type": "module",
   "main": "./dist/index.js",
@@ -47,5 +47,8 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "typescript": "^6.0.3"
+  },
+  "peerDependencies": {
+    "@zintrust/core": "*"
   }
 }
