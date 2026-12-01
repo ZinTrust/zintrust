@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { analyzeProject, mappingCoverage, migrationStatus, saveManifest } from './index.js';
 import { generateAuthAndPolicies } from './generate/auth.js';
+import { generateConfigAndAdapters } from './generate/config.js';
 import {
   generateJobsAndWorkers,
   generateMigration,
@@ -40,6 +41,7 @@ const generateInto = (manifest: Manifest, target: string): Record<string, number
     schedules: generateSchedules(manifest, target, false).written.length,
     integrations: generateIntegrations(manifest, target, false).written.length,
     authAndPolicies: generateAuthAndPolicies(manifest, target, false).written.length,
+    configAndAdapters: generateConfigAndAdapters(manifest, target, false).written.length,
   };
   return { models, migrations, ...groups };
 };

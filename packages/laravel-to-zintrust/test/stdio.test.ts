@@ -76,6 +76,7 @@ describe('M0 stdio MCP server', () => {
         'generate_schedules',
         'generate_integrations',
         'generate_auth_and_policies',
+        'generate_config_and_adapters',
         'verify_migration',
         'migration_status',
         'resume',
@@ -85,6 +86,6 @@ describe('M0 stdio MCP server', () => {
         'review_item',
       ])
     );
-    expect(names).toHaveLength(26);
+    expect(names).toHaveLength(27);
   });
 });

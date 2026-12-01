@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { analyzeProject } from './analyze.js';
 import { listManifests, loadManifest, saveManifest } from './checkpoint.js';
 import { generateAuthAndPolicies } from './generate/auth.js';
+import { generateConfigAndAdapters } from './generate/config.js';
 import { generateIntegrations } from './generate/integrations.js';
 import {
   createMigrationPlan,
@@ -172,7 +173,7 @@ const withManifest = (
   return textResult(JSON.stringify(run(manifest), null, 2));
 };
 
-const registerGenerateTools = (server: McpServer): void => {
+const registerItemGenerateTools = (server: McpServer): void => {
   server.registerTool(
     'create_migration_plan',
     {
@@ -212,6 +213,9 @@ const registerGenerateTools = (server: McpServer): void => {
     generateMigration
   );
 
+};
+
+const registerBulkGenerateTools = (server: McpServer): void => {
   const bulkGeneration = (
     toolName: string,
     description: string,
@@ -248,6 +252,11 @@ const registerGenerateTools = (server: McpServer): void => {
     'generate_auth_and_policies',
     'Generate JWT/bulletproof auth setup and policy stubs with explicit package decisions.',
     generateAuthAndPolicies
+  );
+  bulkGeneration(
+    'generate_config_and_adapters',
+    'Generate config stubs and plugin hints for cache, queue, storage, mail and database drivers.',
+    generateConfigAndAdapters
   );
 };
 
@@ -439,7 +448,8 @@ export const buildServer = (): McpServer => {
   const server = new McpServer({ name: 'laravel-to-zintrust', version: '0.1.0' });
   registerAnalyzeTools(server);
   registerLookupTools(server);
-  registerGenerateTools(server);
+  registerItemGenerateTools(server);
+  registerBulkGenerateTools(server);
   registerVerifyTools(server);
   registerReviewTools(server);
   registerCheckpointTools(server);

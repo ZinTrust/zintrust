@@ -120,6 +120,9 @@ export const CLI_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
   'add postgres': 'zin add db:postgres',
   'add sqlite': 'zin add db:sqlite',
   'add redis queue': 'zin add driver:queue-redis',
+  'add redis cache': 'zin plugin install driver:cache-redis',
   'add s3 storage': 'zin add driver:storage-s3',
+  'add r2 storage': 'zin add driver:storage-r2',
+  'add mail smtp': 'zin add driver:mail-smtp',
   'migrate data to d1': 'zin migrate-to-d1',
 });

@@ -34,6 +34,7 @@ The package also exports an optional ZinTrust CLI command through `./register` (
 | `generate_jobs_and_workers`, `generate_schedules` | Generate queue handlers and scheduled tasks |
 | `generate_integrations` | Generate review stubs for policies, events, listeners, notifications, mail and broadcasts |
 | `generate_auth_and_policies` | Generate JWT/bulletproof auth setup and policy stubs, with Passport/Sanctum/Fortify/2FA decisions |
+| `generate_config_and_adapters` | Generate config stubs and plugin hints for cache, queue, storage, mail and database drivers |
 | `verify_migration` | Diff routes/schedules and smoke-test Node, Workers and QA |
 | `mapping_coverage`, `coverage_by_profile` | Report mapping coverage (80% gate) and generation coverage by Laravel profile |
 | `migration_status`, `resume` | Check generation progress and list what remains |

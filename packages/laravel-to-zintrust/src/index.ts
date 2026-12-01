@@ -3,6 +3,7 @@ export type { AnalyzeOptions } from './analyze.js';
 export { listManifests, loadManifest, saveManifest } from './checkpoint.js';
 export type { StoredManifest } from './checkpoint.js';
 export { generateAuthAndPolicies } from './generate/auth.js';
+export { generateConfigAndAdapters } from './generate/config.js';
 export { generateIntegrations } from './generate/integrations.js';
 export {
   createMigrationPlan,
