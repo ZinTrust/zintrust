@@ -52,6 +52,7 @@ const createFallbackStorage = (): StoreApi => {
 };
 
 let syncStorage: StoreApi = createFallbackStorage();
+let storageReady = false;
 
 const resolveStorage = async (): Promise<StoreApi> => {
   try {
@@ -123,6 +124,7 @@ const setContextField = (
 const initializeStorage = async (): Promise<StoreApi> => {
   const storage = await resolveStorage();
   syncStorage = storage;
+  storageReady = true;
   return storage;
 };
 
@@ -130,8 +132,13 @@ const STORAGE_PROMISE: Promise<StoreApi> = initializeStorage();
 
 export const RequestContext = Object.freeze({
   async run<T>(context: IRequestContext, callback: () => T): Promise<T> {
-    const storage = await STORAGE_PROMISE;
-    return storage.run(context, callback);
+    // Storage init is async (dynamic import). Await only when it is still
+    // pending; in steady state reuse the already-resolved synchronous storage
+    // so no extra microtask is added to every request.
+    if (storageReady === false) {
+      await STORAGE_PROMISE;
+    }
+    return syncStorage.run(context, callback);
   },
 
   async current(): Promise<IRequestContext | undefined> {

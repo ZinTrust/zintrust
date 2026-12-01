@@ -20,6 +20,27 @@ export type ResolvedEnvState = {
 // Cache process check once at module load time
 const processLike: ProcessLike | undefined = typeof process === 'undefined' ? undefined : process;
 
+const ENV_CACHE_FLAG_KEY = 'ZINTRUST_ENV_CACHE';
+const normalizeCacheFlag = (value: unknown): string =>
+  typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+const getEnvFlagValue = (key: string): unknown => {
+  const fromProcess = processLike?.env?.[key];
+  if (fromProcess !== undefined) return fromProcess;
+  // Workers may have no `process`; bindings live on globalThis.env.
+  const globalEnv = (globalThis as { env?: Record<string, unknown> }).env;
+  return globalEnv?.[key];
+};
+
+const isEnvCacheEnabled = (): boolean => {
+  const flag = normalizeCacheFlag(getEnvFlagValue(ENV_CACHE_FLAG_KEY));
+  if (flag === 'false' || flag === '0' || flag === 'off') return false;
+  if (flag === 'true' || flag === '1' || flag === 'on') return true;
+  // Keep dynamic in-place mutation semantics in test runners, where suites
+  // routinely assign `process.env.X = ...` without calling Env.set().
+  return getEnvFlagValue('NODE_ENV') !== 'test' && getEnvFlagValue('VITEST') === undefined;
+};
+
 let externalEnvSource: EnvSource | null = null;
 const DIRECT_ENV_SOURCE = 'direct-env';
 const PACKED_ENV_ENABLE_KEY = 'USE_PACK';
@@ -196,7 +217,36 @@ const resolvePackedEnvState = (env: Record<string, unknown>): ResolvedEnvState =
   };
 };
 
-const getResolvedEnvState = (): ResolvedEnvState => resolvePackedEnvState(getRawEnvSource());
+const NO_ENV_SOURCE = Symbol('no-env-source');
+
+/**
+ * Identity of the current raw source. A stable symbol (not a fresh `{}`) is
+ * required so a pure-Workers environment still hits the cache.
+ */
+const getEnvSourceIdentity = (): unknown => {
+  if (typeof externalEnvSource === 'function' || externalEnvSource !== null) {
+    return externalEnvSource;
+  }
+  return getGlobalEnv() ?? processLike?.env ?? NO_ENV_SOURCE;
+};
+
+let envCache: { key: unknown; state: ResolvedEnvState } | undefined;
+
+/** Force a fresh resolution on the next Env read. */
+export const invalidateEnvCache = (): void => {
+  envCache = undefined;
+};
+
+const getResolvedEnvState = (): ResolvedEnvState => {
+  if (!isEnvCacheEnabled()) return resolvePackedEnvState(getRawEnvSource());
+
+  const key = getEnvSourceIdentity();
+  if (envCache !== undefined && envCache.key === key) return envCache.state;
+
+  const state = resolvePackedEnvState(getRawEnvSource());
+  envCache = { key, state };
+  return state;
+};
 
 const getEnvSource = (): Record<string, unknown> => getResolvedEnvState().values;
 
@@ -260,7 +310,16 @@ export const snapshotSources = (): Record<string, string> => {
   return { ...getResolvedEnvState().sources };
 };
 
-export const getResolvedState = (): ResolvedEnvState => getResolvedEnvState();
+export const getResolvedState = (): ResolvedEnvState => {
+  const state = getResolvedEnvState();
+  // Preserve the historical contract that this getter returns fresh containers.
+  return {
+    values: { ...state.values },
+    sources: { ...state.sources },
+    packedEnabled: state.packedEnabled,
+    packedKeys: [...state.packedKeys],
+  };
+};
 
 // Private helper functions
 export const get = (key: string, defaultValue?: string): string => {
@@ -298,16 +357,19 @@ export const getBool = (key: string, defaultValue?: boolean): boolean => {
 export const set = (key: string, value: string): void => {
   if (processLike?.env === undefined) return;
   processLike.env[key] = value;
+  invalidateEnvCache();
 };
 
 export const unset = (key: string): void => {
   if (processLike?.env === undefined) return;
   // Use Reflect.deleteProperty to avoid deleting dynamically computed property keys
   Reflect.deleteProperty(processLike.env, key);
+  invalidateEnvCache();
 };
 
 export const setSource = (source: EnvSource | null): void => {
   externalEnvSource = source;
+  invalidateEnvCache();
 };
 
 export const snapshot = (): Record<string, string> => {
@@ -341,6 +403,7 @@ export const Env = Object.freeze({
   set,
   unset,
   setSource,
+  invalidateEnvCache,
   snapshot,
   getSourceOf,
   snapshotSources,

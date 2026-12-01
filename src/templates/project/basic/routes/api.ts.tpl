@@ -121,7 +121,7 @@ function registerApiV1Routes(
     });
 
     Router.get(r, '/posts/:id', async (req: IRequest, res:IResponse) => {
-      const id = req.getParam('id');
+      const id = req.get('id');
       res.json({ data: { id } });
     });
   });

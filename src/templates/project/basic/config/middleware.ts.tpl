@@ -1,4 +1,3 @@
-// @ts-ignore - config templates are excluded from the main TS project in this repo
 import { Env } from '@zintrust/core';
 import type { MiddlewaresType } from '@zintrust/core';
 /**

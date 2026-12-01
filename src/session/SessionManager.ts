@@ -1,4 +1,5 @@
 import { generateSecureJobId } from '@/common/utility';
+import { securityConfig } from '@config/security';
 
 export type SessionData = Record<string, unknown>;
 
@@ -142,9 +143,18 @@ function appendSetCookie(
 }
 
 function buildSessionCookie(cookieName: string, sessionId: string): string {
-  // Keep this minimal; callers can override behavior later.
-  // HttpOnly prevents JS access; SameSite=Lax is a reasonable default for app sessions.
-  return `${cookieName}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Lax`;
+  const session = securityConfig?.session;
+  const httpOnly = session?.httpOnly ?? true;
+  const sameSite = session?.sameSite ?? 'lax';
+  const secure = session?.secure ?? false;
+  // SESSION_HTTP_ONLY / SESSION_SAME_SITE / SESSION_SECURE now control the
+  // cookie. Defaults come from securityConfig (HttpOnly + Lax, Secure enabled
+  // unless the scaffold's SESSION_SECURE=false is used).
+  const attributes = [`${cookieName}=${encodeURIComponent(sessionId)}`, 'Path=/'];
+  if (httpOnly) attributes.push('HttpOnly');
+  attributes.push(`SameSite=${sameSite}`);
+  if (secure) attributes.push('Secure');
+  return attributes.join('; ');
 }
 
 function createSessionApi(

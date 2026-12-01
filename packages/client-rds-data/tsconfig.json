@@ -6,6 +6,7 @@
     "baseUrl": ".",
     "ignoreDeprecations": "6.0",
     "moduleResolution": "bundler",
+    "skipLibCheck": true,
     "rootDir": "./src",
     "outDir": "./dist",
     "declaration": true,

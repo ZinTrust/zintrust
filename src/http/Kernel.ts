@@ -240,6 +240,7 @@ type MatchedRoute = {
   params?: Record<string, unknown>;
   handler: (req: IRequest, res: IResponse) => Promise<void> | void;
   routePath?: string;
+  middleware?: string[];
 };
 
 const coerceRouteParams = (params: Record<string, unknown> | undefined): Record<string, string> => {
@@ -255,11 +256,28 @@ const coerceRouteParams = (params: Record<string, unknown> | undefined): Record<
   return safeParams;
 };
 
+/**
+ * Route matches without path params already carry an empty params object from
+ * the router. Reuse it instead of allocating/coercing a second one.
+ */
+const resolveRouteParams = (
+  params: Record<string, unknown> | undefined
+): Record<string, string> => {
+  if (typeof params !== 'object' || params === null) return {};
+  return Object.keys(params).length === 0
+    ? (params as Record<string, string>)
+    : coerceRouteParams(params);
+};
+
+type MiddlewareTraceEmitter = NonNullable<
+  GlobalTraceMiddlewareState['__zintrust_trace_middleware_emit__']
+>;
+
 const resolveWrappedRouteMiddleware = (
   routeMiddlewareNames: string[],
-  routeMiddleware: Record<string, Middleware>
+  routeMiddleware: Record<string, Middleware>,
+  traceMiddlewareEmitter: MiddlewareTraceEmitter | undefined
 ): Middleware[] => {
-  const traceMiddlewareEmitter = getTraceMiddlewareEmitter();
   return routeMiddlewareNames
     .map((name) => ({ name, middleware: routeMiddleware[name] }))
     .filter(
@@ -283,30 +301,51 @@ const resolveWrappedRouteMiddleware = (
     });
 };
 
-// Composed chains are identical for a given global array version + route middleware list.
-const middlewareChainCache = new WeakMap<Middleware[], Map<string, Middleware[]>>();
+// Chains are cached by the route's stable middleware-list reference and the
+// identity/version of everything that can change their composition. A version
+// bump on every middleware registration prevents replaced middleware from
+// being served from a stale chain; the trace emitter is part of the key
+// because it is captured by the route wrappers.
+type MiddlewareChainCacheEntry = {
+  generation: number;
+  emitter: MiddlewareTraceEmitter | undefined;
+  chain: Middleware[];
+};
+
+const NO_ROUTE_MIDDLEWARE = Object.freeze({});
+const middlewareChainCache = new WeakMap<
+  Middleware[],
+  WeakMap<object, MiddlewareChainCacheEntry>
+>();
+let middlewareChainGeneration = 0;
+
+const invalidateMiddlewareChainCache = (): void => {
+  middlewareChainGeneration += 1;
+};
 
 const resolveMiddlewareChain = (
   globalMiddleware: Middleware[],
   routeMiddlewareNames: string[],
-  routeMiddleware: Record<string, Middleware>
+  routeMiddleware: Record<string, Middleware>,
+  routeKey: object
 ): Middleware[] => {
-  const traceKey = getTraceMiddlewareEmitter() === undefined ? '0' : '1';
-  const key = `${globalMiddleware.length}\u0000${traceKey}\u0000${routeMiddlewareNames.join('\u0000')}`;
-  let byKey = middlewareChainCache.get(globalMiddleware);
-  if (byKey === undefined) {
-    byKey = new Map();
-    middlewareChainCache.set(globalMiddleware, byKey);
+  const emitter = getTraceMiddlewareEmitter();
+  let byRoute = middlewareChainCache.get(globalMiddleware);
+  if (byRoute === undefined) {
+    byRoute = new WeakMap();
+    middlewareChainCache.set(globalMiddleware, byRoute);
   }
 
-  const cached = byKey.get(key);
-  if (cached !== undefined) return cached;
+  const cached = byRoute.get(routeKey);
+  if (cached?.generation === middlewareChainGeneration && cached?.emitter === emitter) {
+    return cached.chain;
+  }
 
   const chain = [
     ...globalMiddleware,
-    ...resolveWrappedRouteMiddleware(routeMiddlewareNames, routeMiddleware),
+    ...resolveWrappedRouteMiddleware(routeMiddlewareNames, routeMiddleware, emitter),
   ];
-  byKey.set(key, chain);
+  byRoute.set(routeKey, { generation: middlewareChainGeneration, emitter, chain });
   return chain;
 };
 
@@ -352,15 +391,20 @@ const runKernelPipeline = async (
   const routeLabel = hasNonEmptyRoutePath(matchedRoute) ? matchedRoute.routePath : 'unmatched';
   maybeSetKernelTraceRoute(traceSpan, context.method, routeLabel);
 
-  req.setParams(coerceRouteParams(matchedRoute.params));
+  req.setParams(resolveRouteParams(matchedRoute.params));
 
   const routeMiddlewareNames = getRouteMiddlewareNames(matchedRoute);
   req.context['traceRouteMiddleware'] = routeMiddlewareNames;
 
+  // The router reuses the route's middleware array across requests, giving us
+  // a stable object key without deriving a string per request.
+  const routeMiddlewareRef = matchedRoute.middleware;
+  const routeKey = Array.isArray(routeMiddlewareRef) ? routeMiddlewareRef : NO_ROUTE_MIDDLEWARE;
   const middlewareToRun = resolveMiddlewareChain(
     globalMiddleware,
     routeMiddlewareNames,
-    routeMiddleware
+    routeMiddleware,
+    routeKey
   );
 
   await runMiddlewareChain(middlewareToRun, req, res, async () => {
@@ -499,6 +543,7 @@ const create = (router: IRouter, container: IServiceContainer): IKernel => {
     ...middleware: Middleware[]
   ): void => {
     globalMiddleware.push(...middleware);
+    invalidateMiddlewareChainCache();
   };
 
   for (const [name, mw] of Object.entries(middlewareConfig.route)) {
@@ -514,9 +559,11 @@ const create = (router: IRouter, container: IServiceContainer): IKernel => {
     terminate,
     registerGlobalMiddleware(...middleware: Middleware[]): void {
       globalMiddleware.push(...middleware);
+      invalidateMiddlewareChainCache();
     },
     registerRouteMiddleware(name: string, middleware: Middleware): void {
       routeMiddleware[name] = middleware;
+      invalidateMiddlewareChainCache();
     },
     getRouter: (): IRouter => router,
     getContainer: (): IServiceContainer => container,

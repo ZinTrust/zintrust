@@ -147,7 +147,6 @@ const createJwtMiddlewareHandler = (
       }
 
       hydrateJwtRequestContext(req, payload as Record<string, unknown>);
-      await next();
     } catch (error) {
       Logger.debug('JWT verification failed', {
         algorithm,
@@ -162,7 +161,12 @@ const createJwtMiddlewareHandler = (
         'Invalid or expired token',
         error
       );
+      return;
     }
+
+    // Downstream handlers/middleware must run outside the auth try/catch so their
+    // errors propagate to ErrorHandlerMiddleware instead of becoming a fake 401.
+    await next();
   };
 };
 

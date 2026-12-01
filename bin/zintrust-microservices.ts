@@ -104,7 +104,7 @@ program
       const registry = getStringOption(options, 'registry', 'localhost:5000');
 
       await Promise.all(
-        serviceList.map((service) =>
+        serviceList.map(async (service) =>
           ServiceBundler.getInstance().createServiceImage(service, domain, registry)
         )
       );

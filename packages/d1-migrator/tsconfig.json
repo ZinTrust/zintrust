@@ -5,6 +5,7 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "types": ["node"],
+    "skipLibCheck": true,
     "paths": {},
     "noEmitOnError": true
   },

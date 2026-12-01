@@ -11,6 +11,7 @@ import {
   parseRollbackSteps,
 } from '@cli/utils/DatabaseCliUtils';
 import { databaseConfig } from '@config/database';
+import { Env } from '@config/env';
 import type { DatabaseConnectionConfig } from '@config/type';
 import { Migrator } from '@migrations/Migrator';
 import * as path from '@node-singletons/path';
@@ -146,12 +147,12 @@ const runForConnection = async (
     );
   }
 
-  const previousD1RemoteMode =
-    typeof process === 'undefined' ? undefined : process.env['D1_REMOTE_MODE'];
+  const previousD1RemoteMode = Env.getOptional('D1_REMOTE_MODE');
   if (conn.driver === 'd1-remote' && typeof process !== 'undefined') {
     // Important: set BEFORE Database.create() so D1RemoteAdapter is constructed in SQL mode.
     // Registry mode uses /zin/d1/statement, which is not appropriate for migrations.
-    process.env['D1_REMOTE_MODE'] = 'sql';
+    // Env.set invalidates the identity cache; a raw process.env write does not.
+    Env.set('D1_REMOTE_MODE', 'sql');
   }
 
   const ormConfig = mapConnectionToOrmConfig(conn);
@@ -170,11 +171,8 @@ const runForConnection = async (
     await runActions(migrator, options, cmd, conn.driver);
   } finally {
     if (conn.driver === 'd1-remote' && typeof process !== 'undefined') {
-      if (previousD1RemoteMode === undefined) {
-        delete process.env['D1_REMOTE_MODE'];
-      } else {
-        process.env['D1_REMOTE_MODE'] = previousD1RemoteMode;
-      }
+      if (previousD1RemoteMode === undefined) Env.unset('D1_REMOTE_MODE');
+      else Env.set('D1_REMOTE_MODE', previousD1RemoteMode);
     }
     await db.disconnect();
   }

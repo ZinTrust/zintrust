@@ -1,5 +1,6 @@
+// @ts-expect-error Node source mode needs the explicit TypeScript extension.
 const serviceManifestModule = await import('./bootstrap/service-manifest.ts').catch(() =>
-	import('./bootstrap/service-manifest.js')
+  import('./bootstrap/service-manifest.js')
 );
 
 const serviceManifest = serviceManifestModule.default ?? serviceManifestModule.serviceManifest ?? [];

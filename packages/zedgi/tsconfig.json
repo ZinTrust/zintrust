@@ -5,6 +5,7 @@
     "lib": ["es2023", "dom"],
     "ignoreDeprecations": "6.0",
     "moduleResolution": "bundler",
+    "skipLibCheck": true,
     "rootDir": "./src",
     "outDir": "./dist",
     "declaration": true,
@@ -13,7 +14,10 @@
     "composite": false,
     "types": ["node"],
     "tsBuildInfoFile": "./dist/.tsbuildinfo",
-    "paths": {}
+    "paths": {
+      "@zintrust/queue-monitor": ["../queue-monitor/dist/index.d.ts"],
+      "@zintrust/queue-monitor/driver": ["../queue-monitor/dist/driver-index.d.ts"]
+    }
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist"]

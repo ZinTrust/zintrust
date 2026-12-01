@@ -1,0 +1,7 @@
+{
+  "require": {
+    "php": "^7.3",
+    "laravel/framework": "^8.83",
+    "laravel/sanctum": "^2.14"
+  }
+}

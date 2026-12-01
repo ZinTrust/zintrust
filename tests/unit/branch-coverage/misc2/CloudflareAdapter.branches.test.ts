@@ -124,8 +124,10 @@ describe('CloudflareAdapter remaining branches', () => {
 
     m.processEnv = { A: 'process', B: 'only-process' };
     CloudflareAdapter.create({ handler: vi.fn() } as never);
-    const merged = m.setSource.mock.calls[1]?.[0] as () => Record<string, unknown>;
-    expect(merged()).toEqual({ A: 'worker', B: 'only-process', DB: 'd1-binding' });
+    // The source is registered once per isolate; it reads current bindings at
+    // call time, so later process env is merged without re-registering.
+    expect(m.setSource).toHaveBeenCalledTimes(1);
+    expect(resolveSource()).toEqual({ A: 'worker', B: 'only-process', DB: 'd1-binding' });
   });
 
   it('uses the configured logger or the default logger with optional data', () => {

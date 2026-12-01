@@ -10,7 +10,7 @@ import {
 export function registerStorageRoutes(router: IRouter): void {
   // Public file serving: /storage/<path>
   Router.get(router, '/storage/:path*', async (req, res) => {
-    const raw = req.getParam('path') ?? '';
+    const raw = req.get('path') ?? '';
     const key = typeof raw === 'string' ? decodeURIComponent(raw).replaceAll('\\\u005C', '/') : '';
 
     if (key.trim() === '') {
@@ -34,7 +34,7 @@ export function registerStorageRoutes(router: IRouter): void {
   });
 
   Router.get(router, '/storage/download', async (req, res) => {
-    const tokenRaw = req.getQueryParam('token');
+    const tokenRaw = req.get('token');
     const token = typeof tokenRaw === 'string' ? tokenRaw : '';
 
     if (token.trim() === '') {

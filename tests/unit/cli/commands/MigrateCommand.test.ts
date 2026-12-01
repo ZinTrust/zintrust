@@ -37,6 +37,13 @@ vi.mock('@/config/env', () => ({
     NODE_ENV: 'test',
     get: vi.fn((_key: string, fallback: string) => fallback),
     getBool: vi.fn((_key: string, fallback: boolean) => fallback),
+    getOptional: vi.fn((key: string) => process.env[key]),
+    set: vi.fn((key: string, value: string) => {
+      process.env[key] = value;
+    }),
+    unset: vi.fn((key: string) => {
+      Reflect.deleteProperty(process.env, key);
+    }),
   },
 }));
 

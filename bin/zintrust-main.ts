@@ -110,7 +110,7 @@ const getHandoffExitCode = (exitCode: number | null, signal: NodeJS.Signals | nu
 const waitForChildTermination = async (
   child: ReturnType<typeof spawn>
 ): Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }> => {
-  return await new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>(
+  return new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>(
     (resolve, reject) => {
       let settled = false;
 
