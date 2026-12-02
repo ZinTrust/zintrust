@@ -619,7 +619,7 @@ const DASHBOARD_DOCUMENT = String.raw`<!DOCTYPE html>
 
         if (token.startsWith('/*') || token.startsWith('--')) output += '<span class="tok-sql-comment">' + escapeHtml(token) + '</span>';
         else if (token.startsWith("'")) output += '<span class="tok-sql-string">' + escapeHtml(token) + '</span>';
-        else if (token.charCodeAt(0) === 96) output += '<span class="tok-sql-identifier">' + escapeHtml(token) + '</span>';
+        else if (token.codePointAt(0) === 96) output += '<span class="tok-sql-identifier">' + escapeHtml(token) + '</span>';
         else {
           const numericIndex = token.startsWith('-') ? 1 : 0;
           const numericChar = token.charAt(numericIndex);

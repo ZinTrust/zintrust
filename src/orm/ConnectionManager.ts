@@ -316,7 +316,8 @@ const isHealthyForReuse = async (
   const interval = positiveInt('HEALTH_CHECK_INTERVAL_MS', 30_000);
   if (entry !== undefined && now - (entry.lastHealthCheckAt ?? 0) < interval) return true;
   // Retry one failed ping before discarding a connection on a transient transport error.
-  const healthy = (await testConnection(config, conn)) || (await testConnection(config, conn));
+  let healthy = await testConnection(config, conn);
+  if (!healthy) healthy = await testConnection(config, conn);
   if (healthy && entry !== undefined) entry.lastHealthCheckAt = now;
   return healthy;
 };
