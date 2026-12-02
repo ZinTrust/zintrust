@@ -91,7 +91,7 @@ export const generateIntegrations = (
   targetPath: string,
   overwrite: boolean
 ): GenerationResult => {
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   const result: GenerationResult = { written: [], skipped: [], needsReview: [], errors: [] };
   for (const item of manifest.items) {
     if (!supported(item.kind)) continue;
