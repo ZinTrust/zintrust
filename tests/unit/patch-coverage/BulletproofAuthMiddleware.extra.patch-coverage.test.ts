@@ -1,7 +1,7 @@
 /* eslint-disable max-nested-callbacks */
 import type { IRequest } from '@http/Request';
 import type { IResponse } from '@http/Response';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const makeReqRes = (headers: Record<string, string | undefined>) => {
   const res: any = {
@@ -48,12 +48,29 @@ vi.mock('@security/JwtSessions', () => ({
 }));
 
 describe('patch coverage: BulletproofAuthMiddleware (extra)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env['BULLETPROOF_SIGNING_SECRET'];
     delete process.env['BULLETPROOF_SIGNING_SECRET_BK'];
     delete process.env['AUTH_KEY'];
     delete process.env.APP_KEY;
+  });
+
+  it('reports process-local replay protection in production unless a verifier is supplied', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('BULLETPROOF_SIGNING_SECRET', 'test-signing-key');
+    vi.stubEnv('JWT_SECRET', 'test-jwt-key');
+    vi.resetModules();
+    const { BulletproofAuthMiddleware } = await import('@middleware/BulletproofAuthMiddleware');
+    BulletproofAuthMiddleware.create();
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('per-process nonce'));
+    logger.error.mockClear();
+    BulletproofAuthMiddleware.create({ verifyNonce: async () => true });
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('returns 401 when requireTimezone=true and timezone header is missing', async () => {

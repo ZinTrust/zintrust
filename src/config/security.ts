@@ -20,22 +20,7 @@ import { appConfig } from '@config/app';
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
 import { ErrorFactory } from '@exceptions/ZintrustError';
-import { randomBytes } from '@node-singletons/crypto';
-
-/**
- * Helper to warn about missing secrets
- */
-function warnMissingSecret(secretName: string): string {
-  Logger.error(`❌ CRITICAL: ${secretName} environment variable is not set!`);
-  Logger.error('⚠️  Application may not function correctly. Set this in production immediately.');
-  if (appConfig.isProduction()) {
-    throw ErrorFactory.createConfigError(`Missing required secret: ${secretName}`, { secretName });
-  }
-
-  // In non-production environments, allow the app/CLI to start while still warning loudly.
-  // This is intentionally predictable for local development and test tooling.
-  return 'dev-unsafe-jwt-secret';
-}
+import { hkdfSync, randomBytes } from '@node-singletons/crypto';
 
 /**
  * Resolve a required secret without shipping a predictable literal.
@@ -78,9 +63,18 @@ const securityConfigObj = {
     get secret(): string {
       if (cachedJwtSecret !== undefined) return cachedJwtSecret;
       const isEnabled = Env.getBool('JWT_ENABLED', true);
-      cachedJwtSecret = isEnabled
-        ? Env.get('JWT_SECRET') || Env.get('APP_KEY') || warnMissingSecret('JWT_SECRET')
-        : Env.get('JWT_SECRET') || Env.get('APP_KEY') || '';
+      const explicit = Env.get('JWT_SECRET', '');
+      const appKey = Env.get('APP_KEY', '');
+      if (explicit.trim() !== '') {
+        cachedJwtSecret = explicit;
+      } else if (isEnabled && appKey.trim() !== '') {
+        Logger.warn('JWT_SECRET is not set; deriving a purpose-specific JWT key from APP_KEY');
+        cachedJwtSecret = Buffer.from(
+          hkdfSync('sha256', appKey, 'zintrust-subkey', 'jwt.hmac', 32)
+        ).toString('hex');
+      } else {
+        cachedJwtSecret = isEnabled ? resolveRequiredSecret('JWT_SECRET', '') : '';
+      }
       return cachedJwtSecret;
     },
     algorithm: Env.get('JWT_ALGORITHM', 'HS256') as 'HS256' | 'HS512' | 'RS256',

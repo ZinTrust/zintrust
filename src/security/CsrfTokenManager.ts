@@ -55,9 +55,7 @@ type StoredCsrfTokenData = {
  * Create a new CSRF token manager instance
  */
 const normalizeStoreName = (name: unknown): CsrfStoreName => {
-  const raw = (typeof name === 'string' ? name : '')
-    .trim()
-    .toLowerCase();
+  const raw = (typeof name === 'string' ? name : '').trim().toLowerCase();
   if (raw === 'redis') return 'redis';
   return 'memory';
 };
@@ -82,7 +80,7 @@ const resolveStoreName = (options?: CsrfTokenManagerOptions): CsrfStoreName => {
  * Constant-time comparison of tokens via fixed-length SHA-256 digests.
  * Falls back to a byte loop only if node:crypto is unavailable.
  */
-const tokensEqual = (a: string, b: string): boolean => {
+export const csrfTokensEqual = (a: string, b: string): boolean => {
   if (typeof timingSafeEqual === 'function' && typeof createHash === 'function') {
     const left = createHash('sha256').update(a, 'utf8').digest();
     const right = createHash('sha256').update(b, 'utf8').digest();
@@ -90,10 +88,10 @@ const tokensEqual = (a: string, b: string): boolean => {
   }
 
   // Fallback for runtimes without node:crypto.
-  if (a.length !== b.length) return false;
-  let result = 0;
-  for (let i = 0; i < a.length; i++) {
-    result |= (a.codePointAt(i) ?? 0) ^ (b.codePointAt(i) ?? 0);
+  const maxLength = Math.max(a.length, b.length);
+  let result = a.length ^ b.length;
+  for (let i = 0; i < maxLength; i++) {
+    result |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
   }
   return result === 0;
 };
@@ -123,7 +121,7 @@ const createMemoryManager = (tokenLength: number, tokenTtl: number): ICsrfTokenM
     async validateToken(sessionId: string, token: string): Promise<boolean> {
       const tokenData = tokens.get(sessionId);
       if (!tokenData) return false;
-      const isValid = tokensEqual(tokenData.token, token);
+      const isValid = csrfTokensEqual(tokenData.token, token);
       const isExpired = new Date() > tokenData.expiresAt;
       if (isExpired) {
         tokens.delete(sessionId);
@@ -348,7 +346,7 @@ const createRedisManager = (
     async validateToken(sessionId: string, token: string): Promise<boolean> {
       const tokenData = await fetchTokenData(sessionId);
       if (!tokenData) return false;
-      const isValid = tokensEqual(tokenData.token, token);
+      const isValid = csrfTokensEqual(tokenData.token, token);
       const isExpired = new Date() > tokenData.expiresAt;
       if (isExpired) {
         await deleteToken(sessionId);

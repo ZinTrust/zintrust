@@ -4,6 +4,9 @@
  */
 
 export interface CacheDriver {
+  /** Atomically consume a fixed-window rate-limit hit, including its expiry. */
+  consumeRateLimit?(key: string, windowMs: number): Promise<{ count: number; resetTime: number }>;
+
   /**
    * Get an item from the cache
    */

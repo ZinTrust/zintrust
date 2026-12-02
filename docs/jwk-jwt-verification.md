@@ -122,6 +122,10 @@ When you use the throwing APIs, ZinTrust raises a normal security error and incl
 
 ## JWKS caching
 
+`JWKS_FETCH_TIMEOUT_MS` controls the JWKS network deadline (default `5000`
+milliseconds; positive integer). The deadline prevents an unresponsive issuer
+from indefinitely holding authentication requests.
+
 `JwtVerifier` keeps JWKS documents in an in-memory module cache so repeated verification calls do not fetch the same key set every time.
 
 ```ts

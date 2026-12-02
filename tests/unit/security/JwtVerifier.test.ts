@@ -1,5 +1,5 @@
 import { JwtVerifier, type JwtPayload, type JwtVerifierJwk } from '@zintrust/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type JwtKeyPair = Readonly<{
   privateKey: CryptoKey;
@@ -69,10 +69,71 @@ const createRs256Token = async (params: {
 };
 
 describe('JwtVerifier', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     JwtVerifier.clearCache();
     vi.restoreAllMocks();
   });
+
+  it.each(['fetch', 'body'])(
+    'bounds a hanging JWKS %s and briefly caches its failure',
+    async (stage) => {
+      vi.useFakeTimers();
+      vi.stubEnv('JWKS_FETCH_TIMEOUT_MS', '25');
+      let signal: AbortSignal | undefined;
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+        signal = init?.signal ?? undefined;
+        if (stage === 'fetch') return new Promise<Response>(() => undefined);
+        return {
+          ok: true,
+          json: () => new Promise<unknown>(() => undefined),
+        } as Response;
+      });
+      const input = {
+        token: `${base64UrlEncodeJson({ alg: 'RS256', kid: 'test' })}.e30.eA`,
+        jwksUrl: 'https://example.com/timeout',
+        fetcher,
+      };
+      const first = JwtVerifier.verifyWithJwksResult(input);
+      const concurrent = JwtVerifier.verifyWithJwksResult(input);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(26);
+      expect(await first).toMatchObject({ ok: false, reason: 'jwks_fetch_failed' });
+      expect(await concurrent).toMatchObject({ ok: false, reason: 'jwks_fetch_failed' });
+      expect(signal?.aborted).toBe(true);
+      expect(await JwtVerifier.verifyWithJwksResult(input)).toMatchObject({ ok: false });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1001);
+      const retried = JwtVerifier.verifyWithJwksResult(input);
+      await vi.advanceTimersByTimeAsync(26);
+      await retried;
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
+
+  it.each(['0', '-1', 'Infinity', '-Infinity', 'NaN', '1.5', 'invalid'])(
+    'rejects invalid JWKS timeout %s without fetching or creating a timer',
+    async (timeout) => {
+      vi.useFakeTimers();
+      vi.stubEnv('JWKS_FETCH_TIMEOUT_MS', timeout);
+      const input = {
+        token: `${base64UrlEncodeJson({ alg: 'RS256', kid: 'test' })}.e30.eA`,
+        jwksUrl: 'https://example.com/invalid-timeout',
+        fetcher: vi.fn<typeof fetch>(() => new Promise<Response>(() => undefined)),
+      };
+      await expect(JwtVerifier.verifyWithJwksResult(input)).rejects.toMatchObject({
+        code: 'CONFIG_ERROR',
+        message: 'JWKS_FETCH_TIMEOUT_MS must be a positive integer',
+      });
+      expect(input.fetcher).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
 
   it('verifies a JWT from JWKS and reuses the cached document until ttl expires', async () => {
     const keyPair = await generateJwtKeyPair();
@@ -163,7 +224,9 @@ describe('JwtVerifier', () => {
     });
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(new Response(JSON.stringify({ keys: [keyPair.publicJwk] }), { status: 200 }));
+      .mockResolvedValue(
+        new Response(JSON.stringify({ keys: [keyPair.publicJwk] }), { status: 200 })
+      );
 
     const result = await JwtVerifier.verifyWithJwksResult({
       token,

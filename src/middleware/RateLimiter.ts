@@ -7,6 +7,7 @@
 import { Cache } from '@cache/Cache';
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
+import { createHash } from '@node-singletons/crypto';
 import type { IRequest } from '@http/Request';
 import type { IResponse } from '@http/Response';
 import {
@@ -24,6 +25,8 @@ export interface RateLimitOptions {
   statusCode?: number;
   headers?: boolean;
   keyGenerator?: (req: IRequest) => string;
+  /** Apply independent per-account and per-IP limits, not a combined IP/account key. */
+  accountKeyGenerator?: (req: IRequest) => string | undefined;
 
   /**
    * Optional store selection for this middleware instance.
@@ -50,6 +53,7 @@ const MEMORY_CLEANUP_INTERVAL_MS = Math.max(
 );
 
 type RateLimitStore = Readonly<{
+  consume?: (key: string, windowMs: number) => Promise<ClientState>;
   get: (key: string) => Promise<ClientState | null>;
   set: (key: string, value: ClientState, ttlSeconds: number) => Promise<void>;
   delete: (key: string) => Promise<void>;
@@ -76,6 +80,21 @@ const createMemoryStore = (): RateLimitStore => {
   };
 
   return Object.freeze({
+    async consume(key: string, windowMs: number): Promise<ClientState> {
+      const now = Date.now();
+      cleanupExpired(now);
+      const current = entries.get(key);
+      const state =
+        current === undefined || now >= current.resetTime
+          ? { count: 0, resetTime: now + windowMs }
+          : current;
+      evictOldestIfNeeded(key);
+      state.count += 1;
+      entries.set(key, state);
+      const snapshot = { ...state };
+      await Promise.resolve();
+      return snapshot;
+    },
     async get(key: string): Promise<ClientState | null> {
       await Promise.resolve();
       const now = Date.now();
@@ -104,7 +123,20 @@ const createMemoryStore = (): RateLimitStore => {
 
 const createCacheStore = (storeName: string): RateLimitStore => {
   const store = Cache.store(storeName);
+  const driver = store.getDriver?.();
+  const atomicConsume = driver?.consumeRateLimit?.bind(driver);
+  if (atomicConsume === undefined) {
+    Logger.warn(
+      `Rate-limit store '${storeName}' uses approximate GET/SET counters; use a Redis driver with atomic consumeRateLimit support for distributed authentication limits.`
+    );
+  }
   return Object.freeze({
+    ...(atomicConsume === undefined
+      ? {}
+      : {
+          consume: async (key: string, windowMs: number): Promise<ClientState> =>
+            atomicConsume(key.startsWith('zt:') ? key : `zt:${key}`, windowMs),
+        }),
     async get(key: string): Promise<ClientState | null> {
       return store.get<ClientState>(key);
     },
@@ -118,9 +150,7 @@ const createCacheStore = (storeName: string): RateLimitStore => {
 };
 
 const normalizeStoreName = (name: unknown): RateLimitStoreName => {
-  const raw = (typeof name === 'string' ? name : '')
-    .trim()
-    .toLowerCase();
+  const raw = (typeof name === 'string' ? name : '').trim().toLowerCase();
   if (raw === 'redis') return 'redis';
   if (raw === 'kv') return 'kv';
   if (raw === 'db' || raw === 'database' || raw === 'mongo' || raw === 'mongodb') return 'db';
@@ -156,6 +186,10 @@ const consume = async (params: {
   maxRequests: number;
   windowMs: number;
 }): Promise<{ count: number; resetTime: number; allowed: boolean }> => {
+  if (params.store.consume !== undefined) {
+    const state = await params.store.consume(params.key, params.windowMs);
+    return { ...state, allowed: state.count <= params.maxRequests };
+  }
   const now = Date.now();
   const ttlSeconds = Math.max(1, Math.ceil(params.windowMs / 1000));
   const existing = await params.store.get(params.key);
@@ -166,7 +200,11 @@ const consume = async (params: {
 
   const nextCount = state.count + 1;
   const nextState: ClientState = { count: nextCount, resetTime: state.resetTime };
-  await params.store.set(params.key, nextState, ttlSeconds);
+  await params.store.set(
+    params.key,
+    nextState,
+    Math.min(ttlSeconds, Math.max(1, Math.ceil((state.resetTime - now) / 1000)))
+  );
 
   return {
     count: nextCount,
@@ -197,7 +235,7 @@ const resolveRemoteAddressFromRaw = (raw: unknown): string | undefined => {
 };
 
 type TrustedProxyConfig = Readonly<{ trustAll: boolean; proxies: ReadonlySet<string> }>;
-let cachedTrustConfig: TrustedProxyConfig & { cacheKey: string } | undefined;
+let cachedTrustConfig: (TrustedProxyConfig & { cacheKey: string }) | undefined;
 
 const normalizeIp = (value: string): string => {
   const trimmed = value.trim().toLowerCase();
@@ -216,6 +254,11 @@ const getTrustedProxyConfig = (): TrustedProxyConfig => {
 
   const trustProxy = trustProxyRaw.trim().toLowerCase();
   const trustAll = trustProxy === 'true' || trustProxy === '1' || trustProxy === 'all';
+  if (trustAll) {
+    Logger.warn(
+      'TRUST_PROXY=true trusts forwarded IPs from any peer; use TRUSTED_PROXIES and ensure your ingress overwrites X-Forwarded-For.'
+    );
+  }
   const proxies = new Set(
     trustedProxiesRaw
       .split(',')
@@ -310,6 +353,12 @@ const createClientRegistry = (windowMs: number): ClientRegistry => {
 };
 
 export const RateLimiter = Object.freeze({
+  accountKey(req: IRequest): string | undefined {
+    const body: unknown = req.getBody();
+    if (typeof body !== 'object' || body === null || !('email' in body)) return undefined;
+    if (typeof body.email !== 'string' || body.email.trim() === '') return undefined;
+    return createHash('sha256').update(body.email.trim().toLowerCase()).digest('hex');
+  },
   /**
    * Configure the store used by the programmatic API (attempt/tooManyAttempts/till/clear).
    * Defaults to 'memory'.
@@ -383,6 +432,14 @@ export const RateLimiter = Object.freeze({
 
     // Middleware store is per-instance (matches prior behavior).
     const { cleanupExpiredClients, getOrInitClient } = createClientRegistry(config.windowMs);
+    const accountLimiter =
+      config.accountKeyGenerator === undefined
+        ? undefined
+        : RateLimiter.create({
+            ...config,
+            accountKeyGenerator: undefined,
+            keyGenerator: (req) => `account:${config.accountKeyGenerator?.(req) ?? 'missing'}`,
+          });
 
     return async (req: IRequest, res: IResponse, next: () => Promise<void>): Promise<void> => {
       const key = config.keyGenerator ? config.keyGenerator(req) : 'unknown';
@@ -439,7 +496,11 @@ export const RateLimiter = Object.freeze({
         return;
       }
 
-      await next();
+      if (accountLimiter !== undefined && config.accountKeyGenerator?.(req) !== undefined) {
+        await accountLimiter(req, res, next);
+      } else {
+        await next();
+      }
     };
   },
 });

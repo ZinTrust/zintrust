@@ -22,6 +22,7 @@ const state = vi.hoisted(() => {
     first: vi.fn(),
     update: vi.fn(async () => undefined),
     insert: vi.fn(async () => undefined),
+    upsert: vi.fn(async () => undefined),
     delete: vi.fn(async () => undefined),
   };
   const db = { table: vi.fn(() => table) };
@@ -72,7 +73,9 @@ vi.mock('@config/workers', () => ({ createRedisConnection: state.createRedisConn
 vi.mock('@config/cloudflare', () => ({ Cloudflare: { getKVBinding: state.getKVBinding } }));
 vi.mock('@orm/Database', () => ({ useDatabase: state.useDatabase }));
 vi.mock('@config/security', () => ({ securityConfig: { jwt: { expiresIn: 60 } } }));
-vi.mock('@config/logger', () => ({ Logger: { debug: state.debug, error: vi.fn(), warn: vi.fn() } }));
+vi.mock('@config/logger', () => ({
+  Logger: { debug: state.debug, error: vi.fn(), warn: vi.fn() },
+}));
 vi.mock('@security/JwtManager', () => ({ JwtManager: { create: () => state.jwt } }));
 vi.mock('@common/RemoteSignedJson', () => ({
   RemoteSignedJson: { request: (...args: unknown[]) => state.remoteRequest(...args) },
@@ -114,6 +117,7 @@ describe('branch coverage: JwtSessions branches', () => {
     state.table.first.mockResolvedValue(null);
     state.table.update.mockResolvedValue(undefined);
     state.table.insert.mockResolvedValue(undefined);
+    state.table.upsert.mockReset().mockResolvedValue(undefined);
     state.table.delete.mockResolvedValue(undefined);
     state.redis.get.mockResolvedValue(null);
     state.redis.set.mockResolvedValue('OK');
@@ -128,12 +132,14 @@ describe('branch coverage: JwtSessions branches', () => {
       sub: 'u1',
     }));
 
-    state.remoteRequest.mockImplementation(async (_settings: unknown, path: string, body: { key?: string }) => {
-      if (path === '/zin/kv/get') {
-        return { value: String(body.key ?? '').includes(':sub:') ? '[]' : '1' };
+    state.remoteRequest.mockImplementation(
+      async (_settings: unknown, path: string, body: { key?: string }) => {
+        if (path === '/zin/kv/get') {
+          return { value: String(body.key ?? '').includes(':sub:') ? '[]' : '1' };
+        }
+        return { ok: true };
       }
-      return { ok: true };
-    });
+    );
   });
 
   afterEach(() => {
@@ -183,15 +189,13 @@ describe('branch coverage: JwtSessions branches', () => {
     expect(await sessions.isActive('never-registered')).toBe(false);
   });
 
-  it('expires an in-memory entry that survives the periodic cleanup pass', async () => {
-    const nowSpy = vi.spyOn(Date, 'now');
-    // Two cleanup passes see the original clock; the final expiry check sees
-    // the advanced clock, so the entry reaches the explicit expiry branch.
-    nowSpy.mockReturnValueOnce(1_000_000).mockReturnValueOnce(1_000_000).mockReturnValue(2_000_000);
+  it('expires an in-memory entry when its expiry passes', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
     state.jwt.decode.mockReturnValue({ exp: 1_500, jti: 'timed' });
     const sessions = await load();
 
     await sessions.register('timed');
+    nowSpy.mockReturnValue(2_000_000);
     expect(await sessions.isActive('timed')).toBe(false);
     expect(nowSpy).toHaveBeenCalled();
     nowSpy.mockRestore();
@@ -203,45 +207,43 @@ describe('branch coverage: JwtSessions branches', () => {
     const sessions = await load();
 
     await sessions.register('no-sub');
-    expect(state.table.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ jti: 'no-sub', sub: null, user_id: null })
+    expect(state.table.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ jti: 'no-sub', sub: null, user_id: null }),
+      ['jti']
     );
   });
 
   it('propagates non-retryable database insert failures', async () => {
     state.env['JWT_SESSION_DRIVER'] = 'database';
-    state.table.insert.mockRejectedValueOnce(new Error('permission denied'));
+    state.table.upsert.mockRejectedValueOnce(new Error('permission denied'));
     const sessions = await load();
 
-    await expect(sessions.register('t')).rejects.toThrow(/missing required columns/);
+    await expect(sessions.register('t')).rejects.toThrow(/database write failed/);
   });
 
-  it('runs periodic database cleanup and normalizes Error and non-Error cleanup failures', async () => {
+  it('keeps cleanup explicit and propagates cleanup failures', async () => {
     state.env['JWT_SESSION_DRIVER'] = 'database';
     state.table.first.mockResolvedValue({ expires_at_ms: String(Date.now() + 60_000) });
     const sessions = await load();
 
     state.table.delete.mockRejectedValueOnce(new Error('cleanup failed'));
     for (let i = 0; i < 250; i++) await sessions.isActive(`t${i}`);
-    expect(state.debug).toHaveBeenCalledWith(
-      'JwtSessions database cleanup failed',
-      expect.objectContaining({ error: 'cleanup failed' })
-    );
+    expect(state.table.delete).not.toHaveBeenCalled();
+    await expect(sessions.cleanupExpired()).rejects.toThrow('cleanup failed');
 
     state.table.delete.mockRejectedValueOnce('plain cleanup failure');
-    for (let i = 0; i < 250; i++) await sessions.isActive(`u${i}`);
-    expect(state.debug).toHaveBeenCalledWith(
-      'JwtSessions database cleanup failed',
-      expect.objectContaining({ error: 'plain cleanup failure' })
-    );
+    await expect(sessions.cleanupExpired()).rejects.toBe('plain cleanup failure');
   });
 
-  it('skips inserts when the database update finds an existing row', async () => {
+  it('uses a single native upsert without an existence lookup', async () => {
     state.env['JWT_SESSION_DRIVER'] = 'database';
     state.table.first.mockResolvedValue({ jti: 'j1' });
     const sessions = await load();
 
     await sessions.register('t');
+    expect(state.table.upsert).toHaveBeenCalledTimes(1);
+    expect(state.table.first).not.toHaveBeenCalled();
+    expect(state.table.update).not.toHaveBeenCalled();
     expect(state.table.insert).not.toHaveBeenCalled();
   });
 
@@ -249,12 +251,12 @@ describe('branch coverage: JwtSessions branches', () => {
     state.env['JWT_SESSION_DRIVER'] = 'database';
     let sessions = await load();
 
-    state.table.update.mockRejectedValueOnce(new Error('bad column'));
-    await expect(sessions.register('t')).rejects.toThrow(/missing required columns/);
+    state.table.upsert.mockRejectedValueOnce(new Error('bad column'));
+    await expect(sessions.register('t')).rejects.toThrow(/database write failed/);
 
     sessions = await load();
-    state.table.update.mockRejectedValueOnce('plain upsert failure');
-    await expect(sessions.register('t')).rejects.toThrow(/missing required columns/);
+    state.table.upsert.mockRejectedValueOnce('plain upsert failure');
+    await expect(sessions.register('t')).rejects.toThrow(/database write failed/);
   });
 
   it('handles missing, non-numeric, and failing database session rows', async () => {
@@ -344,7 +346,11 @@ describe('branch coverage: JwtSessions branches', () => {
     const sessions = await load();
 
     await sessions.register('t');
-    const [, , body] = state.remoteRequest.mock.calls[0] as [unknown, string, { namespace?: unknown }];
+    const [, , body] = state.remoteRequest.mock.calls[0] as [
+      unknown,
+      string,
+      { namespace?: unknown },
+    ];
     expect(body.namespace).toBeUndefined();
   });
 
@@ -357,12 +363,14 @@ describe('branch coverage: JwtSessions branches', () => {
 
   it('ignores non-string and empty values returned by the KV remote proxy', async () => {
     state.env['JWT_SESSION_DRIVER'] = 'kv-remote';
-    state.remoteRequest.mockImplementation(async (_settings: unknown, path: string, body: { key?: string }) => {
-      if (path === '/zin/kv/get') {
-        return { value: String(body.key ?? '').includes(':sub:') ? {} : { odd: true } };
+    state.remoteRequest.mockImplementation(
+      async (_settings: unknown, path: string, body: { key?: string }) => {
+        if (path === '/zin/kv/get') {
+          return { value: String(body.key ?? '').includes(':sub:') ? {} : { odd: true } };
+        }
+        return { ok: true };
       }
-      return { ok: true };
-    });
+    );
     const sessions = await load();
     await sessions.register('t');
     await expect(sessions.logoutAll('u1')).resolves.toBeUndefined();

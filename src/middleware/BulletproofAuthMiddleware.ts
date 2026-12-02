@@ -869,6 +869,11 @@ const createHandler = (
 
 export const BulletproofAuthMiddleware = Object.freeze({
   create(options: BulletproofAuthOptions = {}): Middleware {
+    if (Env.NODE_ENV === 'production' && options.verifyNonce === undefined) {
+      Logger.error(
+        'Bulletproof auth uses per-process nonce storage; replays across instances are not prevented. Supply verifyNonce backed by atomic Redis SET NX PX or a Durable Object.'
+      );
+    }
     const resolved = resolveBulletproof(options);
     return createHandler(resolved, options.onUnauthorized);
   },

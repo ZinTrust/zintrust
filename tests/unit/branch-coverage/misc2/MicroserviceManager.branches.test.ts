@@ -155,14 +155,22 @@ describe('MicroserviceManager remaining branches', () => {
 
     expect(m.setTimeout).toHaveBeenCalledWith(expect.any(Function), 50);
     expect(m.clearTimeout).toHaveBeenCalledWith(123);
-    expect(m.validateUrl).toHaveBeenCalledWith('http://localhost:4200/create');
+    expect(m.validateUrl).toHaveBeenCalledWith('http://localhost:4200/create', [
+      'localhost',
+      '127.0.0.1',
+    ]);
     expect(m.fetch.mock.calls[0]?.[1]).toMatchObject({
       method: 'POST',
       body: JSON.stringify({ a: 1 }),
       headers: { 'x-test': '1' },
     });
 
-    m.fetch.mockResolvedValueOnce({ status: 200, json: async () => { throw new Error('bad json'); } });
+    m.fetch.mockResolvedValueOnce({
+      status: 200,
+      json: async () => {
+        throw new Error('bad json');
+      },
+    });
     await expect(MicroserviceManager.callService('users', {})).resolves.toEqual({
       statusCode: 200,
       data: {},

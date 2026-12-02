@@ -88,6 +88,16 @@ describe('RateLimiter generated service API', () => {
     // This call triggers createMemoryStore.get() expired branch (entries.delete + return null).
     expect(await RateLimiter.tooManyAttempts(key, 1)).toBe(false);
   });
+
+  it('counts simultaneous memory attempts without losing increments', async () => {
+    vi.resetModules();
+    const { RateLimiter } = await import('@/middleware/RateLimiter');
+    RateLimiter.configure({ store: 'memory' });
+    const allowed = await Promise.all(
+      Array.from({ length: 30 }, () => RateLimiter.attempt('parallel', 5, 60))
+    );
+    expect(allowed.filter(Boolean)).toHaveLength(5);
+  });
 });
 
 describe('RateLimiter store delegation', () => {
@@ -101,6 +111,30 @@ describe('RateLimiter store delegation', () => {
     vi.unstubAllEnvs();
     vi.resetModules();
     vi.clearAllMocks();
+  });
+
+  it('uses atomic store consumption without GET/SET and propagates outages', async () => {
+    const consumeRateLimit = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 1, resetTime: Date.now() + 60_000 })
+      .mockResolvedValueOnce({ count: 2, resetTime: Date.now() + 60_000 })
+      .mockRejectedValueOnce(new Error('redis unavailable'));
+    const get = vi.fn();
+    const set = vi.fn();
+    vi.doMock('@cache/Cache', () => ({
+      Cache: {
+        store: () => ({ get, set, getDriver: () => ({ consumeRateLimit }) }),
+      },
+    }));
+    vi.resetModules();
+    const { RateLimiter } = await import('@/middleware/RateLimiter');
+    RateLimiter.configure({ store: 'redis' });
+    expect(await RateLimiter.attempt('atomic', 1, 60)).toBe(true);
+    expect(await RateLimiter.attempt('atomic', 1, 60)).toBe(false);
+    await expect(RateLimiter.attempt('atomic', 1, 60)).rejects.toThrow('redis unavailable');
+    expect(get).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+    expect(consumeRateLimit).toHaveBeenCalledWith(expect.stringContaining('atomic'), 60_000);
   });
 
   it('configure({store:"redis"}) should delegate to Cache.store("redis") for service API', async () => {

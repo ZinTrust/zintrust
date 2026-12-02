@@ -210,6 +210,7 @@ function createRateLimitMiddlewares(
   });
   const authRateLimit = RateLimiter.create({
     ...resolveAuthRateLimit(loadMiddlewareConfig),
+    accountKeyGenerator: RateLimiter.accountKey,
     onFailure: responders.authRateLimit,
   });
   const userMutationRateLimit = RateLimiter.create({

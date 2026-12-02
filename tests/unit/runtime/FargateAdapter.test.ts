@@ -16,6 +16,8 @@ const envState = vi.hoisted(() => ({
     DB_CONNECTION: 'sqlite',
     DB_HOST: 'localhost',
     DB_PORT: 1234,
+    MAX_BODY_SIZE: 10 * 1024 * 1024,
+    get: (_name: string, defaultValue: string) => defaultValue,
   },
 }));
 
@@ -87,6 +89,7 @@ vi.mock('@node-singletons/http', () => ({
 class FakeReq extends EventEmitter {
   public method: string | undefined = 'GET';
   public url: string | undefined = '/';
+  public resume = vi.fn();
 }
 
 class FakeRes {
@@ -139,6 +142,29 @@ describe('FargateAdapter', () => {
     });
 
     await expect(adapter.handle({})).rejects.toThrow(/requires startServer\(\)/i);
+  });
+
+  it('rejects a configured body size that is not a positive integer', async () => {
+    const { FargateAdapter } = await importAdapter();
+    expect(() =>
+      FargateAdapter.create({
+        handler: async () => undefined,
+        maxBodySize: 0,
+      })
+    ).toThrow(/maxBodySize must be a positive integer/i);
+  });
+
+  it('rejects an invalid MAX_BODY_SIZE environment value', async () => {
+    const { FargateAdapter } = await importAdapter();
+    const previousGet = envState.Env.get;
+    envState.Env.get = () => '0';
+    try {
+      expect(() => FargateAdapter.create({ handler: async () => undefined })).toThrow(
+        /MAX_BODY_SIZE must be a positive integer/i
+      );
+    } finally {
+      envState.Env.get = previousGet;
+    }
   });
 
   it('startServer should create server, listen, and wire request listener', async () => {
@@ -215,8 +241,42 @@ describe('FargateAdapter', () => {
     await vi.waitFor(() => {
       expect(configLogger.error).toHaveBeenCalledWith('Request error', err);
     });
+
     expect(res.statusCode).toBe(500);
     expect(res.endedBody).toBe('Internal Server Error');
+  });
+
+  it('returns 413 and stops retaining body data when the configured limit is exceeded', async () => {
+    httpState.reset();
+    const { FargateAdapter } = await importAdapter();
+    const handler = vi.fn(async () => undefined);
+    const adapter = FargateAdapter.create({
+      handler: handler as unknown as AdapterConfig['handler'],
+      maxBodySize: 2,
+      logger: {
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+      },
+    }) as unknown as { startServer: (port: number, host: string) => Promise<void> };
+
+    await adapter.startServer(3000, 'localhost');
+    const listener = httpState.getLastListener();
+    const req = new FakeReq();
+    const res = new FakeRes();
+    listener?.(req, res);
+
+    req.emit('data', Buffer.from('too large'));
+    req.emit('data', Buffer.from('more data'));
+    req.emit('end');
+
+    await vi.waitFor(() => {
+      expect(res.statusCode).toBe(413);
+    });
+    expect(res.endedBody).toBe('Payload Too Large');
+    expect(req.resume).toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('startServer should reject on server error and log', async () => {

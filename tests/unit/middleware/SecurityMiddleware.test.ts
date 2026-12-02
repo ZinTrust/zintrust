@@ -1,7 +1,10 @@
 import type { IRequest } from '@/http/Request';
 import type { IResponse } from '@/http/Response';
 import { SecurityMiddleware } from '@/middleware/SecurityMiddleware';
+import { Logger } from '@config/logger';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@config/logger', () => ({ Logger: { warn: vi.fn() } }));
 
 describe('SecurityMiddleware', () => {
   let req: IRequest;
@@ -83,6 +86,15 @@ describe('SecurityMiddleware', () => {
       'https://example.com'
     );
     expect(res.setHeader).toHaveBeenCalledWith('Access-Control-Allow-Methods', 'GET, POST');
+  });
+
+  it('warns about credentialed wildcard CORS without reflecting an origin', async () => {
+    vi.mocked(req.getHeader).mockReturnValue('https://untrusted.example');
+    await SecurityMiddleware.create({
+      cors: { origin: '*', credentials: true },
+    })(req, res, next);
+    expect(Logger.warn).toHaveBeenCalledWith(expect.stringContaining('Wildcard CORS'));
+    expect(headers['access-control-allow-origin']).toBeUndefined();
   });
 
   it('should handle preflight OPTIONS requests', async () => {
