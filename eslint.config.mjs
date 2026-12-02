@@ -25,6 +25,96 @@ const noSuperLinearTrailingSlashRegexRule = {
   },
 };
 
+const astMetadataKeys = new Set([
+  'comments',
+  'end',
+  'innerComments',
+  'leadingComments',
+  'loc',
+  'parent',
+  'range',
+  'start',
+  'tokens',
+  'trailingComments',
+]);
+
+const areEquivalentExpressions = (left, right) => {
+  if (left === right) return true;
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+    return Object.is(left, right);
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => areEquivalentExpressions(value, right[index]))
+    );
+  }
+
+  const leftKeys = Object.keys(left).filter((key) => !astMetadataKeys.has(key));
+  const rightKeys = Object.keys(right).filter((key) => !astMetadataKeys.has(key));
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key) => Object.hasOwn(right, key) && areEquivalentExpressions(left[key], right[key])
+    )
+  );
+};
+
+const noIdenticalLogicalOperandsRule = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow identical expressions on both sides of a logical operator.',
+    },
+    schema: [],
+    messages: {
+      identical:
+        'Both sides of "{{operator}}" are identical; this likely repeats work or indicates a copy/paste error.',
+    },
+  },
+  create(context) {
+    return {
+      LogicalExpression(node) {
+        if (
+          ['&&', '||', '??'].includes(node.operator) &&
+          areEquivalentExpressions(node.left, node.right)
+        ) {
+          context.report({ node, messageId: 'identical', data: { operator: node.operator } });
+        }
+      },
+    };
+  },
+};
+
+const noCharCodeAtRule = {
+  meta: {
+    type: 'suggestion',
+    docs: {
+      description: 'Prefer Unicode-aware codePointAt() over UTF-16 code-unit charCodeAt().',
+    },
+    schema: [],
+    messages: {
+      preferCodePointAt:
+        'Prefer codePointAt() for Unicode-aware character access. Use charCodeAt() only when UTF-16 code units are required.',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (
+          node.callee.type === 'MemberExpression' &&
+          node.callee.property.type === 'Identifier' &&
+          node.callee.property.name === 'charCodeAt'
+        ) {
+          context.report({ node, messageId: 'preferCodePointAt' });
+        }
+      },
+    };
+  },
+};
+
 /**
  * ESLint Configuration for ZinTrust Framework
  * Enforces security, performance, memory management, and best practices
@@ -104,6 +194,9 @@ export default defineConfig(
         tsconfigRootDir: import.meta.dirname,
       },
     },
+    rules: {
+      '@typescript-eslint/no-base-to-string': 'warn',
+    },
   },
   // Workspace packages can use local relative imports.
   {
@@ -164,6 +257,8 @@ export default defineConfig(
       zintrust: {
         rules: {
           'no-super-linear-trailing-slash-regex': noSuperLinearTrailingSlashRegexRule,
+          'no-identical-logical-operands': noIdenticalLogicalOperandsRule,
+          'no-char-code-at': noCharCodeAtRule,
         },
       },
     },
@@ -174,6 +269,8 @@ export default defineConfig(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       'zintrust/no-super-linear-trailing-slash-regex': 'error',
+      'zintrust/no-identical-logical-operands': 'error',
+      'zintrust/no-char-code-at': 'error',
       '@typescript-eslint/explicit-function-return-type': 'warn',
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-extraneous-class': ['error', { allowStaticOnly: false }],

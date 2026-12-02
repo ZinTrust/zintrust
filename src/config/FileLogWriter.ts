@@ -28,8 +28,24 @@ let resumeIO: (() => void) | undefined;
 let nextErrorReportAt = 0;
 
 // Process warnings bypass Logger; rate limiting also bounds stderr pressure during sink failures.
+const formatError = (error: unknown): string => {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  if (error === undefined || error === null) return 'File log write failed';
+  if (typeof error === 'symbol') return error.description ?? 'File log write failed (symbol)';
+  if (typeof error === 'number' || typeof error === 'boolean' || typeof error === 'bigint') {
+    return `${error}`;
+  }
+  if (typeof error === 'function') return 'File log write failed (function)';
+  try {
+    return JSON.stringify(error) ?? 'File log write failed (object)';
+  } catch {
+    return 'File log write failed (object)';
+  }
+};
+
 const reportError = (error: unknown): void => {
-  lastError = error instanceof Error ? error.message : String(error ?? 'File log write failed');
+  lastError = formatError(error);
   const now = Date.now();
   if (isWorkersRuntime() || now < nextErrorReportAt) return;
   nextErrorReportAt = now + 60_000;
