@@ -1,7 +1,18 @@
 {
   "name": "@zintrust/laravel-to-zintrust",
-  "version": "4.6.0",
-  "description": "Read-only Laravel analyzer and MCP tools for migrating Laravel apps to ZinTrust",
+  "version": "4.6.1",
+  "description": "Local Laravel analyzer and reviewable code-generation MCP tools for migrating to ZinTrust",
+  "mcpName": "io.github.zintrust/laravel-to-zintrust",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZinTrust/zintrust.git",
+    "directory": "packages/laravel-to-zintrust"
+  },
+  "homepage": "https://zintrust.com/laravel-migration",
+  "bugs": {
+    "url": "https://github.com/ZinTrust/zintrust/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,7 +42,7 @@
     "zin-migrate-laravel": "./dist/bin.js"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('fs').chmodSync('dist/bin.js', 0o755)\"",
@@ -50,5 +61,10 @@
   },
   "peerDependencies": {
     "@zintrust/core": "*"
+  },
+  "peerDependenciesMeta": {
+    "@zintrust/core": {
+      "optional": true
+    }
   }
 }

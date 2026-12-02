@@ -47,7 +47,7 @@ export const generateConfigAndAdapters = (
   overwrite: boolean
 ): GenerationResult => {
   const result: GenerationResult = { written: [], skipped: [], needsReview: [], errors: [] };
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   for (const item of manifest.items.filter((entry) => entry.kind === 'config')) {
     const adapter = adapterFor(item);
     if (adapter === undefined) continue;

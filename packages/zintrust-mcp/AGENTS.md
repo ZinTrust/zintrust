@@ -1,5 +1,8 @@
 # Cloudflare Workers
 
+Read the repository-wide rules in [AGENTS.md](../../AGENTS.md) first.
+The guidance below adds requirements specific to this Worker package.
+
 STOP. Your knowledge of Cloudflare Workers APIs and limits may be outdated. Always retrieve current documentation before any Workers, KV, R2, D1, Durable Objects, Queues, Vectorize, AI, or Agents SDK task.
 
 ## Docs

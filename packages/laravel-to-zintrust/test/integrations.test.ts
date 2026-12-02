@@ -39,10 +39,12 @@ afterEach(() => {
 describe('M4 integration stubs', () => {
   it('generates frozen-object stubs and lists manual decisions for review', () => {
     const root = makeTarget();
+    const source = mkdtempSync(path.join(tmpdir(), 'l2z-source-'));
+    created.push(source);
     const manifest: Manifest = {
       manifestId: 'test',
       source: {
-        root: '/tmp/laravel',
+        root: source,
         frameworkVersion: '13.0',
         major: 13,
         profile: 'slim-13',

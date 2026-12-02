@@ -49,6 +49,36 @@ afterEach(() => {
 });
 
 describe('M3 verification', () => {
+  it.each(['not JSON', '{}', '[null]', '[{}]'])('fails on invalid inventory output %s even with no expected items', (payload) => {
+    const target = makeTarget(payload, payload);
+    const manifest = { ...analyzeProject(fixture), items: [] };
+    const result = verifyMigration(manifest, target, { runtimes: false });
+    expect(result.passed).toBe(false);
+    expect(result.errors).toEqual(expect.arrayContaining([
+      'routes did not return a JSON route list',
+      'schedule:list did not return a JSON schedule list',
+    ]));
+  });
+
+  it('fails on nonzero inventory commands even with valid empty output', () => {
+    const target = makeTarget('[]', '[]');
+    const bin = path.join(target, 'node_modules', '.bin', 'zin');
+    writeFileSync(bin, '#!/bin/sh\necho "[]"\nexit 1\n');
+    const result = verifyMigration({ ...analyzeProject(fixture), items: [] }, target, { runtimes: false });
+    expect(result.passed).toBe(false);
+    expect(result.errors).toContain('routes exited with status 1');
+    expect(result.errors).toContain('schedule:list exited with status 1');
+  });
+
+  it('does not count a process launch failure as a started runtime', () => {
+    const target = makeTarget('[]', '[]');
+    writeFileSync(path.join(target, 'node_modules', '.bin', 'zin'), '#!/missing-l2z-interpreter\n');
+    const result = verifyMigration({ ...analyzeProject(fixture), items: [] }, target);
+    expect(result.node.ok).toBe(false);
+    expect(result.workers.ok).toBe(false);
+    expect(result.node.detail).toContain('ENOENT');
+  });
+
   it('diffs routes and schedules from the target CLI', () => {
     const routes = JSON.stringify({
       count: 3,
