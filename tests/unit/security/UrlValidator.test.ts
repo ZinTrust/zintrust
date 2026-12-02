@@ -28,9 +28,21 @@ describe('UrlValidator', () => {
     mockIsProduction = false;
   });
 
-  it('should allow localhost by default', () => {
-    expect(() => validateUrl('http://localhost:7777/api')).not.toThrow();
-    expect(() => validateUrl('http://127.0.0.1:8080')).not.toThrow();
+  it('requires explicit permission for internal hosts', () => {
+    expect(() => validateUrl('http://localhost:7777/api')).toThrow(/not allowed/);
+    expect(() => validateUrl('http://127.0.0.1:8080')).toThrow(/not allowed/);
+    expect(() => validateUrl('http://localhost:7777/api', ['localhost'])).not.toThrow();
+    expect(() => validateUrl('http://127.0.0.1:8080', ['127.0.0.1'])).not.toThrow();
+    expect(() => validateUrl('http://169.254.169.254/')).toThrow(/not allowed/);
+  });
+
+  it('rejects unsafe schemes and embedded credentials even for allowed hosts', () => {
+    expect(() => validateUrl('file://localhost/etc/passwd', ['localhost'])).toThrow(/HTTP/);
+    expect(() => validateUrl('https://user:pass@example.com', ['example.com'])).toThrow(
+      /credentials/
+    );
+    expect(() => validateUrl('http://evil.localhost', ['localhost'])).toThrow(/not allowed/);
+    expect(() => validateUrl('http://example.com', ['*'])).toThrow(/not allowed/);
   });
 
   it('should allow allowed domains', () => {

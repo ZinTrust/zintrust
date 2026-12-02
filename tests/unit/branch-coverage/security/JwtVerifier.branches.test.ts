@@ -29,16 +29,11 @@ const makeToken = async (
   return `${encodedHeader}.${encodedPayload}.${encodeBytes(signature)}`;
 };
 
-const makeUnsignedToken = (
-  headerJson: string,
-  payloadJson: string,
-  signature = 'c2ln'
-): string => `${encodeText(headerJson)}.${encodeText(payloadJson)}.${signature}`;
+const makeUnsignedToken = (headerJson: string, payloadJson: string, signature = 'c2ln'): string =>
+  `${encodeText(headerJson)}.${encodeText(payloadJson)}.${signature}`;
 
 const jwksFetcher = (keys: unknown[] = [jwk]) =>
-  vi.fn<typeof fetch>().mockResolvedValue(
-    new Response(JSON.stringify({ keys }), { status: 200 })
-  );
+  vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ keys }), { status: 200 }));
 
 describe('branch coverage: JwtVerifier branches', () => {
   beforeAll(async () => {
@@ -241,6 +236,7 @@ describe('branch coverage: JwtVerifier branches', () => {
       reason: 'jwks_fetch_failed',
       details: { cause: 'network down' },
     });
+    JwtVerifier.clearCache();
     await expect(
       JwtVerifier.verifyWithJwksResult({
         ...base,
@@ -251,6 +247,7 @@ describe('branch coverage: JwtVerifier branches', () => {
       details: { cause: 'plain fetch failure' },
     });
 
+    JwtVerifier.clearCache();
     await expect(
       JwtVerifier.verifyWithJwksResult({
         ...base,
@@ -258,6 +255,7 @@ describe('branch coverage: JwtVerifier branches', () => {
       })
     ).resolves.toMatchObject({ reason: 'jwks_fetch_failed' });
 
+    JwtVerifier.clearCache();
     const errorJsonResponse = {
       ok: true,
       status: 200,
@@ -270,6 +268,7 @@ describe('branch coverage: JwtVerifier branches', () => {
       })
     ).resolves.toMatchObject({ reason: 'invalid_jwks', details: { cause: 'bad json' } });
 
+    JwtVerifier.clearCache();
     const plainJsonResponse = {
       ok: true,
       status: 200,
@@ -282,6 +281,7 @@ describe('branch coverage: JwtVerifier branches', () => {
       })
     ).resolves.toMatchObject({ reason: 'invalid_jwks', details: { cause: 'plain json failure' } });
 
+    JwtVerifier.clearCache();
     await expect(
       JwtVerifier.verifyWithJwksResult({
         ...base,
@@ -318,9 +318,9 @@ describe('branch coverage: JwtVerifier branches', () => {
   });
 
   it('takes the early-return paths of verifyWithJwkResult and verifyWithJwksResult', async () => {
-    await expect(
-      JwtVerifier.verifyWithJwkResult({ token: 'broken', jwk })
-    ).resolves.toMatchObject({ reason: 'invalid_token_format' });
+    await expect(JwtVerifier.verifyWithJwkResult({ token: 'broken', jwk })).resolves.toMatchObject({
+      reason: 'invalid_token_format',
+    });
     await expect(
       JwtVerifier.verifyWithJwkResult({
         token: makeUnsignedToken('not-json', '{}'),
@@ -375,9 +375,10 @@ describe('branch coverage: JwtVerifier branches', () => {
       reason: 'invalid_signature',
     });
 
-    await expect(
-      JwtVerifier.verifyWithJwk({ token: 'broken', jwk })
-    ).rejects.toMatchObject({ code: 'SECURITY_ERROR', details: { reason: 'invalid_token_format' } });
+    await expect(JwtVerifier.verifyWithJwk({ token: 'broken', jwk })).rejects.toMatchObject({
+      code: 'SECURITY_ERROR',
+      details: { reason: 'invalid_token_format' },
+    });
   });
 
   it('verifies with JWKS using the runtime fetcher and clears a named cache entry', async () => {
@@ -385,9 +386,9 @@ describe('branch coverage: JwtVerifier branches', () => {
     vi.doMock('@runtime/RuntimeServices', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@runtime/RuntimeServices')>();
       const base = actual.RuntimeServices.create();
-      const runtimeFetch = vi.fn<typeof fetch>().mockResolvedValue(
-        new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
-      );
+      const runtimeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }));
       return {
         ...actual,
         RuntimeServices: {
@@ -440,13 +441,15 @@ describe('branch coverage: JwtVerifier branches', () => {
     const token = await makeToken('{"sub":"ab"}');
 
     importKeyMock.mockRejectedValueOnce(new Error('import key failed'));
-    await expect(
-      MockedJwtVerifier.verifyWithJwkResult({ token, jwk })
-    ).resolves.toMatchObject({ reason: 'invalid_jwk', details: { cause: 'import key failed' } });
+    await expect(MockedJwtVerifier.verifyWithJwkResult({ token, jwk })).resolves.toMatchObject({
+      reason: 'invalid_jwk',
+      details: { cause: 'import key failed' },
+    });
 
     importKeyMock.mockRejectedValueOnce('plain import failure');
-    await expect(
-      MockedJwtVerifier.verifyWithJwkResult({ token, jwk })
-    ).resolves.toMatchObject({ reason: 'invalid_jwk', details: { cause: 'plain import failure' } });
+    await expect(MockedJwtVerifier.verifyWithJwkResult({ token, jwk })).resolves.toMatchObject({
+      reason: 'invalid_jwk',
+      details: { cause: 'plain import failure' },
+    });
   });
 });

@@ -2,10 +2,16 @@ import { Cloudflare } from '@zintrust/core/cloudflare';
 import { Env } from '@zintrust/core/config';
 import { ErrorFactory } from '@zintrust/core/errors';
 import { Logger } from '@zintrust/core/logger';
-import { createRedisConnection, type RedisTransportOptions } from '@zintrust/core/redis';
+import {
+  createRedisConnection,
+  parseRateLimitState,
+  RATE_LIMIT_CONSUME_SCRIPT,
+  type RedisTransportOptions,
+} from '@zintrust/core/redis';
 
 // Minimal interface to avoid importing internal core types
 export interface CacheDriver {
+  consumeRateLimit?(key: string, windowMs: number): Promise<{ count: number; resetTime: number }>;
   get<T>(key: string): Promise<T | null>;
   set<T>(key: string, value: T, ttl?: number): Promise<void>;
   delete(key: string): Promise<void>;
@@ -26,6 +32,7 @@ export type RedisCacheConfig = {
 };
 
 type RedisClient = {
+  eval: (script: string, options: { keys: string[]; arguments: string[] }) => Promise<unknown>;
   connect: () => Promise<void>;
   quit: () => Promise<void>;
   get: (key: string) => Promise<string | null>;
@@ -38,6 +45,7 @@ type RedisClient = {
 };
 
 type IoRedisClient = {
+  eval: (script: string, numKeys: number, ...args: string[]) => Promise<unknown>;
   connect?: () => Promise<void>;
   quit: () => Promise<void>;
   get: (key: string) => Promise<string | null>;
@@ -82,6 +90,11 @@ type CacheFailureState = {
 };
 
 type CacheOperations<TClient> = {
+  consumeRateLimit: (
+    client: TClient,
+    key: string,
+    windowMs: number
+  ) => Promise<{ count: number; resetTime: number }>;
   get: (client: TClient, key: string) => Promise<string | null>;
   set: (client: TClient, key: string, json: string, ttl: number) => Promise<void>;
   del: (client: TClient, key: string) => Promise<void>;
@@ -164,6 +177,13 @@ const createCacheOperations = <TClient>(
   const failureState = createCacheFailureState();
 
   return {
+    async consumeRateLimit(
+      key: string,
+      windowMs: number
+    ): Promise<{ count: number; resetTime: number }> {
+      return operations.consumeRateLimit(await ensureClient(), key, windowMs);
+    },
+
     async get<T>(key: string): Promise<T | null> {
       if (failureState.isDisabled()) return null;
       try {
@@ -237,6 +257,7 @@ const createCacheOperations = <TClient>(
 const createWorkersCacheDriver = (config: RedisCacheConfig): CacheDriver => {
   let client: IoRedisClient | undefined;
   let connected = false;
+  let connecting: Promise<void> | undefined;
   const ensureClient = async (): Promise<IoRedisClient> => {
     client ??= createSharedRedisConnection(
       {
@@ -250,7 +271,10 @@ const createWorkersCacheDriver = (config: RedisCacheConfig): CacheDriver => {
     );
 
     if (!connected && typeof client.connect === 'function') {
-      await client.connect();
+      await (connecting ??= client.connect()).catch((error: unknown) => {
+        connecting = undefined;
+        throw error;
+      });
       connected = true;
     }
 
@@ -260,13 +284,17 @@ const createWorkersCacheDriver = (config: RedisCacheConfig): CacheDriver => {
   return createCacheOperations(
     ensureClient,
     {
+      consumeRateLimit: async (redisClient, key, windowMs) =>
+        parseRateLimitState(
+          await redisClient.eval(RATE_LIMIT_CONSUME_SCRIPT, 1, key, String(windowMs))
+        ),
       get: (redisClient, key) => redisClient.get(key),
       set: (redisClient, key, json, ttl) => {
-        if (Number.isFinite(ttl) && ttl > 0) {
-          return redisClient.set(key, json, 'EX', ttl) as Promise<void>;
-        } else {
-          return redisClient.set(key, json) as Promise<void>;
-        }
+        return (
+          Number.isFinite(ttl) && ttl > 0
+            ? redisClient.set(key, json, 'EX', ttl)
+            : redisClient.set(key, json)
+        ) as Promise<void>;
       },
       del: async (redisClient, key) => {
         await redisClient.del(key);
@@ -313,20 +341,35 @@ const createWorkersCacheDriver = (config: RedisCacheConfig): CacheDriver => {
 const createNodeCacheDriver = (config: RedisCacheConfig): CacheDriver => {
   let client: RedisClient | undefined;
   let connected = false;
+  let connecting: Promise<void> | undefined;
+  let creating: Promise<RedisClient> | undefined;
 
   const ensureClient = async (): Promise<RedisClient> => {
     if (client === undefined) {
-      const { createClient } = await importRedis();
-      client = createClient({
-        socket: { host: config.host, port: config.port },
-        password: config.password,
-        database: config.database ?? 0,
-      });
+      creating ??= importRedis().then(({ createClient }) =>
+        createClient({
+          socket: { host: config.host, port: config.port },
+          password: config.password,
+          database: config.database ?? 0,
+        })
+      );
+      try {
+        client = await creating;
+      } catch (error) {
+        creating = undefined;
+        throw error;
+      }
     }
 
     if (!connected) {
-      await client.connect();
-      connected = true;
+      connecting ??= client.connect();
+      try {
+        await connecting;
+        connected = true;
+      } catch (error) {
+        connecting = undefined;
+        throw error;
+      }
     }
 
     return client;
@@ -335,6 +378,13 @@ const createNodeCacheDriver = (config: RedisCacheConfig): CacheDriver => {
   return createCacheOperations(
     ensureClient,
     {
+      consumeRateLimit: async (redisClient, key, windowMs) =>
+        parseRateLimitState(
+          await redisClient.eval(RATE_LIMIT_CONSUME_SCRIPT, {
+            keys: [key],
+            arguments: [String(windowMs)],
+          })
+        ),
       get: (redisClient, key) => redisClient.get(key),
       set: (redisClient, key, json, ttl) => {
         if (Number.isFinite(ttl) && ttl > 0) {

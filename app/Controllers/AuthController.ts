@@ -16,6 +16,7 @@ import type { IRequest } from '@http/Request';
 import type { IResponse } from '@http/Response';
 import { getValidatedBody } from '@http/ValidationHelper';
 import { JwtManager } from '@security/JwtManager';
+import { SESSION_REGENERATE_LOCALS_KEY } from '@session/SessionManager';
 
 const noopLoggerMethod = (_message: string, _data?: unknown): void => undefined;
 
@@ -82,6 +83,13 @@ const getIssuedString = (issued: unknown, key: string): string | undefined => {
 
   const value = (issued as Record<string, unknown>)[key];
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+};
+
+const regenerateSessionIfAvailable = async (res: IResponse): Promise<void> => {
+  const regenerateSessionId = res.locals?.[SESSION_REGENERATE_LOCALS_KEY];
+  if (typeof regenerateSessionId === 'function') {
+    await (regenerateSessionId as () => Promise<string>)();
+  }
 };
 
 const isLoginFlowUnauthorizedFailure = (error: unknown): boolean => {
@@ -201,6 +209,7 @@ async function login(req: IRequest, res: IResponse): Promise<void> {
       getClaimString(result.verified.claims, 'deviceId');
     const deviceSecret = getIssuedString(result.issued, 'deviceSecret');
     const token = getIssuedToken(result.issued);
+    await regenerateSessionIfAvailable(res);
 
     Logger.info('AuthController.login: successful login', {
       userId: subject,

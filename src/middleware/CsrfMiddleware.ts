@@ -14,8 +14,8 @@ import {
 } from '@middleware/MiddlewareFailureResponder';
 import type { Middleware } from '@middleware/MiddlewareStack';
 import type { ICsrfTokenManager } from '@security/CsrfTokenManager';
-import { CsrfTokenManager } from '@security/CsrfTokenManager';
-import { SessionManager } from '@session/SessionManager';
+import { csrfTokensEqual, CsrfTokenManager } from '@security/CsrfTokenManager';
+import { SESSION_REGENERATE_LOCALS_KEY, SessionManager } from '@session/SessionManager';
 
 export interface CsrfOptions {
   /** Master switch (CSRF_ENABLED). Defaults to securityConfig.csrf.enabled. */
@@ -75,6 +75,34 @@ const getSharedSessionManager = (): ReturnType<typeof SessionManager.create> => 
   return sharedSessionManager;
 };
 
+const createSessionRotationHandler = (
+  manager: ICsrfTokenManager,
+  sessions: ReturnType<typeof SessionManager.create>,
+  req: IRequest,
+  res: IResponse,
+  cookieName: string,
+  cookieSecure: boolean
+): (() => Promise<string>) => {
+  return async (): Promise<string> => {
+    const currentSessionId =
+      typeof req.sessionId === 'string'
+        ? req.sessionId
+        : (req.context['sessionId'] as string | undefined);
+    if (currentSessionId !== undefined) await manager.invalidateToken(currentSessionId);
+    const rotatedSessionId = await sessions.regenerateSessionId(req, res);
+    const rotatedToken = await manager.generateToken(rotatedSessionId);
+    const secureFlag = cookieSecure ? '; Secure' : '';
+    replaceNamedCookie(
+      res,
+      cookieName,
+      `${cookieName}=${rotatedToken}; Path=/; SameSite=Strict${secureFlag}`
+    );
+    res.locals['sessionId'] = rotatedSessionId;
+    res.locals['csrfToken'] = rotatedToken;
+    return rotatedSessionId;
+  };
+};
+
 const ensureCleanupTimer = (): void => {
   if (globalCleanupTimer !== null) return;
   if (typeof setInterval !== 'function') return;
@@ -122,9 +150,15 @@ export const CsrfMiddleware = Object.freeze({
     pruneManagerRegistry();
 
     createCount++;
-    if (createCount % CLEANUP_EVERY_N_CREATES === 0 || managerRegistry.size > MAX_REGISTERED_MANAGERS) {
+    if (
+      createCount % CLEANUP_EVERY_N_CREATES === 0 ||
+      managerRegistry.size > MAX_REGISTERED_MANAGERS
+    ) {
       for (const ref of managerRegistry) {
-        void ref.deref()?.cleanup().catch(() => undefined);
+        void ref
+          .deref()
+          ?.cleanup()
+          .catch(() => undefined);
       }
     }
 
@@ -145,6 +179,14 @@ export const CsrfMiddleware = Object.freeze({
       // Guarantee a session id exists and a session cookie is set if missing.
       // This allows CSRF tokens to be bound to a stable session identifier.
       const sessionId = await sessions.ensureSessionId(req, res);
+      res.locals[SESSION_REGENERATE_LOCALS_KEY] = createSessionRotationHandler(
+        manager,
+        sessions,
+        req,
+        res,
+        config.cookieName ?? 'XSRF-TOKEN',
+        cookieSecure
+      );
 
       const method = req.getMethod();
 
@@ -154,10 +196,7 @@ export const CsrfMiddleware = Object.freeze({
 
         // Set cookie for Double Submit Cookie pattern (readable by frontend)
         const secureFlag = cookieSecure ? '; Secure' : '';
-        appendSetCookie(
-          res,
-          `${config.cookieName}=${token}; Path=/; SameSite=Strict${secureFlag}`
-        );
+        appendSetCookie(res, `${config.cookieName}=${token}; Path=/; SameSite=Strict${secureFlag}`);
 
         // Also expose in locals for server-side rendering
         res.locals['csrfToken'] = token;
@@ -167,17 +206,13 @@ export const CsrfMiddleware = Object.freeze({
       }
 
       // 2. Token Validation (for unsafe methods)
-      const tokenFromHeader = req.getHeader(config.headerName ?? 'X-CSRF-Token') as string;
-      const tokenFromBody = (req.getBody() as Record<string, string>)?.[config.bodyKey ?? '_csrf'];
+      const tokenFromHeader = req.getHeader(config.headerName ?? 'X-CSRF-Token');
+      const bodyToken = (req.getBody() as Record<string, unknown>)?.[config.bodyKey ?? '_csrf'];
       const tokenFromCookie = cookies[config.cookieName ?? 'XSRF-TOKEN'];
 
-      const token = tokenFromHeader || tokenFromBody;
+      const token = resolveSubmittedToken(tokenFromHeader, bodyToken);
 
-      if (
-        !token ||
-        token !== tokenFromCookie ||
-        !(await manager.validateToken(sessionId, token))
-      ) {
+      if (!(await isDoubleSubmitTokenValid(manager, sessionId, token, tokenFromCookie))) {
         Logger.warn(`CSRF validation failed for session ${hashSessionIdForLog(sessionId)}`);
         await respondWithMiddlewareFailure(req, res, config.onFailure, {
           middleware: 'csrf',
@@ -196,6 +231,23 @@ export const CsrfMiddleware = Object.freeze({
     };
   },
 });
+
+function resolveSubmittedToken(headerToken: unknown, bodyToken: unknown): string {
+  if (typeof headerToken === 'string' && headerToken !== '') return headerToken;
+  if (typeof bodyToken === 'string' && bodyToken !== '') return bodyToken;
+  return '';
+}
+
+async function isDoubleSubmitTokenValid(
+  manager: ICsrfTokenManager,
+  sessionId: string,
+  token: string,
+  cookieToken: string | undefined
+): Promise<boolean> {
+  if (token === '') return false;
+  if (!csrfTokensEqual(token, cookieToken ?? '')) return false;
+  return manager.validateToken(sessionId, token);
+}
 
 type SkipPatternMatcher = Readonly<{
   exact?: string;
@@ -269,6 +321,17 @@ function appendSetCookie(res: IResponse, cookie: string): void {
   }
 
   res.setHeader('Set-Cookie', [existing, cookie]);
+}
+
+function replaceNamedCookie(res: IResponse, cookieName: string, cookie: string): void {
+  const existing = res.getHeader('Set-Cookie');
+  let existingCookies: string[] = [];
+  if (Array.isArray(existing)) existingCookies = existing;
+  else if (typeof existing === 'string') existingCookies = [existing];
+  const otherCookies = existingCookies.filter(
+    (value) => value.split('=', 1)[0]?.trim() !== cookieName
+  );
+  res.setHeader('Set-Cookie', [...otherCookies, cookie]);
 }
 
 /**

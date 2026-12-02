@@ -167,6 +167,7 @@ export interface IQueryBuilder {
     values: Record<string, unknown>,
     conflictColumns?: string[]
   ): Promise<InsertIfAbsentResult | ReturningResult>;
+  upsert(values: Record<string, unknown>, conflictColumns: string[]): Promise<InsertResult>;
   return(columns: string | string[]): IQueryBuilder;
   update(values: Record<string, unknown>): Promise<number | ReturningResult>;
   increment(column: string, amount: number): Promise<number>;
@@ -1387,6 +1388,134 @@ const compileInsertIfAbsent = (
   );
 };
 
+const validateUpsertInput = (
+  tableName: string,
+  values: Record<string, unknown>,
+  conflictColumns: string[]
+): string[] => {
+  const columns = Object.keys(values);
+  if (columns.length === 0) {
+    throw ErrorFactory.createDatabaseError('UPSERT requires at least one column');
+  }
+  assertSafeIdentifierPath(tableName, 'table name');
+  for (const column of columns) assertSafeIdentifier(column, 'upsert column');
+  if (conflictColumns.length === 0) {
+    throw ErrorFactory.createDatabaseError('UPSERT requires at least one conflict column');
+  }
+  for (const column of conflictColumns) {
+    assertSafeIdentifier(column, 'conflict column');
+    if (!columns.includes(column)) {
+      throw ErrorFactory.createDatabaseError('UPSERT conflict columns must be present in values');
+    }
+  }
+  return columns;
+};
+
+const compileSqlServerUpsert = (
+  tableName: string,
+  values: Record<string, unknown>,
+  columns: string[],
+  conflictColumns: string[],
+  dialect?: string
+): { sql: string; parameters: unknown[] } => {
+  const sourceColumns = columns.map((_, index) => `v${index + 1}`);
+  const sourceSql = sourceColumns
+    .map((column) => `? AS ${escapeIdentifier(column, dialect)}`)
+    .join(', ');
+  const sourceColumnFor = (column: string): string => sourceColumns[columns.indexOf(column)] ?? '';
+  const onSql = conflictColumns
+    .map(
+      (column) =>
+        `target.${escapeIdentifier(column, dialect)} = source.${escapeIdentifier(
+          sourceColumnFor(column),
+          dialect
+        )}`
+    )
+    .join(' AND ');
+  const updateColumns = columns.filter(
+    (column) => column.toLowerCase() !== 'id' && !conflictColumns.includes(column)
+  );
+  const updateSql =
+    updateColumns.length === 0
+      ? ''
+      : ` WHEN MATCHED THEN UPDATE SET ${updateColumns
+          .map(
+            (column) =>
+              `target.${escapeIdentifier(column, dialect)} = source.${escapeIdentifier(
+                sourceColumnFor(column),
+                dialect
+              )}`
+          )
+          .join(', ')}`;
+  const insertColumns = columns.map((column) => escapeIdentifier(column, dialect)).join(', ');
+  const insertValues = sourceColumns
+    .map((column) => `source.${escapeIdentifier(column, dialect)}`)
+    .join(', ');
+  return {
+    sql: `MERGE INTO ${escapeIdentifier(tableName, dialect)} WITH (HOLDLOCK) AS target USING (SELECT ${sourceSql}) AS source ON ${onSql}${updateSql} WHEN NOT MATCHED THEN INSERT (${insertColumns}) VALUES (${insertValues});`,
+    parameters: columns.map((column) => values[column]),
+  };
+};
+
+const compileConflictUpsert = (
+  tableName: string,
+  values: Record<string, unknown>,
+  columns: string[],
+  conflictColumns: string[],
+  dialect?: string
+): { sql: string; parameters: unknown[] } => {
+  const dialectName = (dialect ?? '').toLowerCase();
+  const compiled = compileInsert(tableName, values, dialect);
+  const insertSql = compiled.sql.includes(' RETURNING ')
+    ? compiled.sql.slice(0, compiled.sql.indexOf(' RETURNING '))
+    : compiled.sql;
+  const conflictSql = conflictColumns.map((column) => escapeIdentifier(column, dialect)).join(', ');
+  const updateColumns = columns.filter(
+    (column) => column.toLowerCase() !== 'id' && !conflictColumns.includes(column)
+  );
+  const effectiveUpdateColumns =
+    updateColumns.length > 0 ? updateColumns : [conflictColumns[0] ?? ''];
+  const updateSql =
+    dialectName === 'mysql'
+      ? effectiveUpdateColumns
+          .map(
+            (column) =>
+              `${escapeIdentifier(column, dialect)} = VALUES(${escapeIdentifier(column, dialect)})`
+          )
+          .join(', ')
+      : effectiveUpdateColumns
+          .map(
+            (column) =>
+              `${escapeIdentifier(column, dialect)} = excluded.${escapeIdentifier(column, dialect)}`
+          )
+          .join(', ');
+  const suffix =
+    dialectName === 'mysql'
+      ? ` ON DUPLICATE KEY UPDATE ${updateSql}`
+      : ` ON CONFLICT (${conflictSql}) DO UPDATE SET ${updateSql}`;
+  return { sql: `${insertSql}${suffix}`, parameters: compiled.parameters };
+};
+
+const compileUpsert = (
+  tableName: string,
+  values: Record<string, unknown>,
+  conflictColumns: string[],
+  dialect?: string
+): { sql: string; parameters: unknown[] } => {
+  const dialectName = (dialect ?? '').toLowerCase();
+  const columns = validateUpsertInput(tableName, values, conflictColumns);
+  const supported = new Set(['mysql', 'postgresql', 'sqlite', 'd1', 'd1-remote', 'sqlserver']);
+  if (!supported.has(dialectName)) {
+    throw ErrorFactory.createDatabaseError(
+      `upsert is not supported for the ${dialectName || 'unknown'} database driver`
+    );
+  }
+  if (dialectName === 'sqlserver') {
+    return compileSqlServerUpsert(tableName, values, columns, conflictColumns, dialect);
+  }
+  return compileConflictUpsert(tableName, values, columns, conflictColumns, dialect);
+};
+
 const compileIncrement = (
   tableName: string,
   column: string,
@@ -2500,6 +2629,22 @@ const attachInsertMethods = (
   };
 };
 
+const attachUpsertMethod = (
+  builder: IQueryBuilder,
+  state: QueryState,
+  ensureDb: () => IDatabase
+): void => {
+  builder.upsert = async (values, conflictColumns) => {
+    const tableName = state.tableName.trim();
+    if (tableName.length === 0)
+      throw ErrorFactory.createDatabaseError('UPSERT requires a table name');
+    const compiled = compileUpsert(tableName, values, conflictColumns, state.dialect);
+    const result = await ensureDb().execute(compiled.sql, compiled.parameters, false);
+    const id = (result.lastInsertId as InsertId) ?? (values['id'] as InsertId | undefined) ?? null;
+    return { id, affectedRows: result.rowCount, insertedRecords: [values] };
+  };
+};
+
 const attachUpdateMethods = (
   builder: IQueryBuilder,
   state: QueryState,
@@ -2601,6 +2746,7 @@ function attachWriteMethods(builder: IQueryBuilder, state: QueryState, db?: IDat
   };
 
   attachInsertMethods(builder, state, ensureDb);
+  attachUpsertMethod(builder, state, ensureDb);
   attachUpdateMethods(builder, state, ensureDb);
   attachDeleteMethods(builder, state, ensureDb);
 }

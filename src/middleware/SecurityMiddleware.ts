@@ -5,6 +5,7 @@
  */
 
 import { Env } from '@config/env';
+import { Logger } from '@config/logger';
 import { securityConfig } from '@config/security';
 import { isNullish, isUndefinedOrNull } from '@helper/index';
 import type { IRequest } from '@http/Request';
@@ -77,8 +78,7 @@ const mergeCorsHeaders = (
 };
 
 const getSecurityCorsConfig = ():
-  | NonNullable<(typeof securityConfig)['cors']>
-  | Record<string, never> => {
+  NonNullable<(typeof securityConfig)['cors']> | Record<string, never> => {
   const config = securityConfig as { cors?: (typeof securityConfig)['cors'] } | undefined;
   return config?.cors ?? {};
 };
@@ -271,10 +271,7 @@ function applyReferrerPolicy(res: IResponse): void {
   res.setHeader('Referrer-Policy', 'no-referrer');
 }
 
-const resolveRequestCsp = (
-  csp: SecurityOptions['csp'],
-  path: string
-): SecurityOptions['csp'] => {
+const resolveRequestCsp = (csp: SecurityOptions['csp'], path: string): SecurityOptions['csp'] => {
   if (path !== '/docs' || !csp?.directives) return csp;
 
   const directives = { ...csp.directives };
@@ -387,6 +384,16 @@ export const SecurityMiddleware = Object.freeze({
    */
   create(options: SecurityOptions = {}): Middleware {
     const config = mergeSecurityOptions(options);
+    if (
+      config.cors?.enabled !== false &&
+      config.cors?.credentials === true &&
+      (config.cors.origin === '*' ||
+        (Array.isArray(config.cors.origin) && hasWildcard(config.cors.origin)))
+    ) {
+      Logger.warn(
+        'Wildcard CORS origins cannot authorize credentialed requests; configure an explicit CORS_ORIGINS allowlist.'
+      );
+    }
 
     return async (req: IRequest, res: IResponse, next: () => Promise<void>): Promise<void> => {
       if (config.helmet !== false) {

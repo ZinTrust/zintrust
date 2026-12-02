@@ -64,6 +64,57 @@ describe('Redis cache driver (Workers)', () => {
     await expect(cache.has('proxy-key')).resolves.toBe(true);
   });
 
+  it.each([true, false])(
+    'atomically consumes attempts and shares concurrent connection setup (proxy=%s)',
+    async (proxy) => {
+      vi.resetModules();
+      const state = { count: 1, resetTime: Date.now() + 60_000 };
+      const connect = vi.fn(async () => undefined);
+      const evaluate = vi.fn().mockResolvedValue(JSON.stringify(state));
+      const client = { connect, eval: evaluate };
+      const createClient = vi.fn(() => client);
+      vi.doMock('redis', () => ({ createClient }));
+      vi.doMock('@zintrust/core/config', () => ({
+        Env: { USE_REDIS_PROXY: proxy },
+      }));
+      vi.doMock('@zintrust/core/cloudflare', () => ({
+        Cloudflare: { getWorkersEnv: () => (proxy ? {} : null) },
+      }));
+      vi.doMock('@zintrust/core/redis', async () => ({
+        ...(await import('@cache/RateLimitStore')),
+        createRedisConnection: createClient,
+      }));
+      const { RedisCacheDriver } = await import('../../../../packages/cache-redis/src/index');
+      const cache = RedisCacheDriver.create({
+        driver: 'redis',
+        host: 'localhost',
+        port: 6379,
+        ttl: 60,
+      });
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () => cache.consumeRateLimit?.('login', 60_000))
+      );
+      expect(results).toEqual(Array.from({ length: 10 }, () => state));
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(createClient).toHaveBeenCalledTimes(1);
+      if (proxy) {
+        expect(evaluate).toHaveBeenCalledWith(
+          expect.stringContaining('PSETEX'),
+          1,
+          'login',
+          '60000'
+        );
+      } else {
+        expect(evaluate).toHaveBeenCalledWith(expect.stringContaining('PSETEX'), {
+          keys: ['login'],
+          arguments: ['60000'],
+        });
+      }
+      evaluate.mockRejectedValueOnce(new Error('redis unavailable'));
+      await expect(cache.consumeRateLimit?.('login', 60_000)).rejects.toThrow('redis unavailable');
+    }
+  );
+
   it.skip('uses ioredis connection when sockets enabled', async () => {
     const originalEnv = (globalThis as unknown as { env?: unknown }).env;
     (globalThis as unknown as { env?: unknown }).env = {

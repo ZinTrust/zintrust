@@ -37,6 +37,7 @@ export interface PooledConnection {
   adapter: string;
   createdAt: number;
   lastUsedAt: number;
+  lastHealthCheckAt?: number;
   isActive: boolean;
   queryCount: number;
 }
@@ -60,7 +61,7 @@ interface ConnectionManagerInstance {
 }
 
 interface ConnectionWaiter {
-  resolve: (conn: IDatabaseAdapter) => void;
+  resolve: () => void;
   reject: (err: Error) => void;
   timeoutId?: ReturnType<typeof setTimeout>;
   cleanup: () => void;
@@ -178,7 +179,12 @@ const createConnection = async (
   }
 
   const adapter = createAdapterFromConfig(config);
-  await adapter.connect();
+  try {
+    await adapter.connect();
+  } catch (error) {
+    await adapter.disconnect().catch(() => undefined);
+    throw error;
+  }
   return adapter;
 };
 
@@ -280,7 +286,40 @@ interface ConnectionState {
   connectionPool: Map<string, PooledConnection>; // Changed from Array to Map for O(1) lookup
   waiters: ConnectionWaiter[];
   cleanupInterval?: ReturnType<typeof setInterval>;
+  creating: number;
+  closed: boolean;
+  inFlight: Map<string, Promise<IDatabaseAdapter>>;
+  closePromise?: Promise<void>;
 }
+
+const positiveInt = (key: string, fallback: number): number => {
+  const value = Env.getInt(key, fallback);
+  const configured = Number(Env.get(key, String(fallback)));
+  if (!Number.isSafeInteger(value) || value <= 0 || configured !== value) {
+    throw ErrorFactory.createConfigError(`${key} must be a positive integer`);
+  }
+  return value;
+};
+
+const notifyWaiters = (state: ConnectionState): void => {
+  const waiters = state.waiters.splice(0);
+  for (const waiter of waiters) waiter.resolve();
+};
+
+const isHealthyForReuse = async (
+  config: ConnectionConfig,
+  conn: unknown,
+  entry: PooledConnection | undefined
+): Promise<boolean> => {
+  if (!isDatabaseAdapter(conn) || !conn.isConnected()) return false;
+  const now = Date.now();
+  const interval = positiveInt('HEALTH_CHECK_INTERVAL_MS', 30_000);
+  if (entry !== undefined && now - (entry.lastHealthCheckAt ?? 0) < interval) return true;
+  // Retry one failed ping before discarding a connection on a transient transport error.
+  const healthy = (await testConnection(config, conn)) || (await testConnection(config, conn));
+  if (healthy && entry !== undefined) entry.lastHealthCheckAt = now;
+  return healthy;
+};
 
 /**
  * Get healthy existing connection if available
@@ -293,7 +332,9 @@ const getHealthyExistingConnection = async (
   if (!state.connections.has(id)) return null;
 
   const conn = state.connections.get(id);
-  if (conn !== undefined && conn !== null && (await testConnection(config, conn))) {
+  const entry = state.connectionPool.get(id);
+  if (entry !== undefined) entry.isActive = true;
+  if (conn !== undefined && (await isHealthyForReuse(config, conn, entry))) {
     updateConnectionUsage(state.connectionPool, id);
     return conn;
   }
@@ -313,29 +354,38 @@ const getHealthyExistingConnection = async (
 /**
  * Find an idle connection in the pool
  */
-const findIdleConnection = (state: ConnectionState): IDatabaseAdapter | null => {
+const findIdleConnection = (state: ConnectionState, id: string): boolean => {
   let lruEntry: PooledConnection | null = null;
-  let lruTime = Date.now();
+  let lruTime = Number.POSITIVE_INFINITY;
 
   // Iterate through Map values to find least recently used idle connection
   for (const poolEntry of state.connectionPool.values()) {
-    if (!poolEntry.isActive && poolEntry.lastUsedAt < lruTime) {
+    if (
+      !poolEntry.isActive &&
+      !state.inFlight.has(poolEntry.id) &&
+      poolEntry.lastUsedAt < lruTime
+    ) {
       lruTime = poolEntry.lastUsedAt;
       lruEntry = poolEntry;
     }
   }
 
-  if (lruEntry === null) return null;
-
-  updateConnectionUsage(state.connectionPool, lruEntry.id);
+  if (lruEntry === null) return false;
   const conn = state.connections.get(lruEntry.id);
-  return conn ?? null;
+  if (conn === undefined) return false;
+  state.connections.delete(lruEntry.id);
+  state.connectionPool.delete(lruEntry.id);
+  lruEntry.id = id;
+  lruEntry.isActive = true;
+  state.connections.set(id, conn);
+  state.connectionPool.set(id, lruEntry);
+  return true;
 };
 
 /**
  * Wait for a connection to become available
  */
-const waitForIdleConnection = async (state: ConnectionState): Promise<IDatabaseAdapter> => {
+const waitForIdleConnection = async (state: ConnectionState, timeoutMs: number): Promise<void> => {
   return new Promise((resolve, reject) => {
     let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined;
 
@@ -347,9 +397,9 @@ const waitForIdleConnection = async (state: ConnectionState): Promise<IDatabaseA
     };
 
     const waiter: ConnectionWaiter = {
-      resolve: (conn) => {
+      resolve: () => {
         cleanup();
-        resolve(conn);
+        resolve();
       },
       reject: (err) => {
         cleanup();
@@ -367,7 +417,7 @@ const waitForIdleConnection = async (state: ConnectionState): Promise<IDatabaseA
           'Connection pool exhausted - timeout waiting for available connection'
         )
       );
-    }, 30000);
+    }, timeoutMs);
 
     waiter.timeoutId = timeoutId;
 
@@ -385,16 +435,6 @@ function isUnrefableTimer(value: unknown): value is UnrefableTimer {
   if (typeof value !== 'object' || value === null) return false;
   return 'unref' in value && typeof (value as UnrefableTimer).unref === 'function';
 }
-
-/**
- * Get or reuse a connection when at max capacity
- */
-const getOrReuseConnection = async (state: ConnectionState): Promise<IDatabaseAdapter> => {
-  const idle = findIdleConnection(state);
-  if (idle !== null) return idle;
-
-  return waitForIdleConnection(state);
-};
 
 /**
  * Periodically clean up idle connections
@@ -423,6 +463,7 @@ const startIdleConnectionCleanup = (state: ConnectionState, idleTimeout: number)
       state.connectionPool.delete(id); // O(1) instead of O(n) filter
       Logger.info(`Removed idle connection: ${id}`);
     }
+    if (toRemove.length > 0) notifyWaiters(state);
   }, 300000); // Every 5 minutes
 
   if (isUnrefableTimer(state.cleanupInterval)) {
@@ -439,6 +480,10 @@ const createNewConnection = async (
   id: string
 ): Promise<IDatabaseAdapter> => {
   const connection = await createConnection(config, id);
+  if (state.closed) {
+    await closeConnection(connection);
+    throw ErrorFactory.createConnectionError('Connection manager shutting down');
+  }
   state.connections.set(id, connection);
   state.connectionPool.set(id, {
     // O(1) instead of O(n) push
@@ -446,6 +491,7 @@ const createNewConnection = async (
     adapter: config.adapter,
     createdAt: Date.now(),
     lastUsedAt: Date.now(),
+    lastHealthCheckAt: Date.now(),
     isActive: true,
     queryCount: 0,
   });
@@ -456,6 +502,7 @@ const createNewConnection = async (
  * Close all connections (graceful shutdown)
  */
 const closeAllConnections = async (state: ConnectionState): Promise<void> => {
+  state.closed = true;
   if (state.cleanupInterval) {
     clearInterval(state.cleanupInterval);
     state.cleanupInterval = undefined;
@@ -469,6 +516,7 @@ const closeAllConnections = async (state: ConnectionState): Promise<void> => {
     }
     state.waiters = [];
   }
+  await Promise.allSettled(state.inFlight.values());
 
   for (const [id, conn] of state.connections.entries()) {
     try {
@@ -479,6 +527,7 @@ const closeAllConnections = async (state: ConnectionState): Promise<void> => {
   }
   state.connections.clear();
   state.connectionPool.clear(); // Use Map.clear() instead of array reset
+  state.closed = false;
 };
 
 /**
@@ -514,10 +563,15 @@ const ConnectionManagerImpl = {
    * Create a new connection manager instance
    */
   create(config: ConnectionConfig): ConnectionManagerInstance {
+    positiveInt('HEALTH_CHECK_INTERVAL_MS', 30_000);
+    positiveInt('DB_POOL_WAIT_TIMEOUT_MS', 5000);
     const state: ConnectionState = {
       connections: new Map(),
       connectionPool: new Map(), // Changed from Array to Map
       waiters: [],
+      creating: 0,
+      closed: false,
+      inFlight: new Map(),
     };
     const maxConnections = config.maxConnections ?? 10;
     const idleTimeout = config.idleTimeout ?? 900000; // 15 minutes
@@ -525,20 +579,47 @@ const ConnectionManagerImpl = {
     // Cleanup idle connections every 5 minutes
     startIdleConnectionCleanup(state, idleTimeout);
 
+    const acquire = async (id: string): Promise<IDatabaseAdapter> => {
+      const deadline = Date.now() + positiveInt('DB_POOL_WAIT_TIMEOUT_MS', 5000);
+      while (!state.closed) {
+        const existing = await getHealthyExistingConnection(config, state, id);
+        if (state.closed) break;
+        if (existing !== null) return existing;
+
+        if (state.connectionPool.size + state.creating < maxConnections) {
+          state.creating++;
+          try {
+            return await createNewConnection(config, state, id);
+          } finally {
+            state.creating--;
+            notifyWaiters(state);
+          }
+        }
+        if (findIdleConnection(state, id)) continue;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          throw ErrorFactory.createConnectionError(
+            'Connection pool exhausted - timeout waiting for available connection'
+          );
+        }
+        await waitForIdleConnection(state, remaining);
+      }
+      throw ErrorFactory.createConnectionError('Connection manager shutting down');
+    };
+
     return {
       /**
        * Get or create database connection
        */
       async getConnection(id = 'default'): Promise<IDatabaseAdapter> {
-        const existing = await getHealthyExistingConnection(config, state, id);
-        if (existing !== null) return existing;
-
-        if (state.connectionPool.size < maxConnections) {
-          // Use Map.size instead of array length
-          return createNewConnection(config, state, id);
-        }
-
-        return getOrReuseConnection(state);
+        const pending = state.inFlight.get(id);
+        if (pending !== undefined) return pending;
+        const operation = acquire(id).finally(() => {
+          state.inFlight.delete(id);
+          notifyWaiters(state);
+        });
+        state.inFlight.set(id, operation);
+        return operation;
       },
 
       /**
@@ -551,28 +632,17 @@ const ConnectionManagerImpl = {
         poolEntry.isActive = false;
         poolEntry.lastUsedAt = Date.now();
 
-        if (state.waiters.length === 0) return;
-
-        const waiter = state.waiters.shift();
-        if (waiter === undefined) return;
-
-        waiter.cleanup();
-
-        const conn = state.connections.get(connectionId);
-        if (conn === undefined) {
-          waiter.reject(ErrorFactory.createConnectionError('Released connection not found'));
-          return;
-        }
-
-        updateConnectionUsage(state.connectionPool, connectionId);
-        waiter.resolve(conn);
+        notifyWaiters(state);
       },
 
       /**
        * Close all connections (graceful shutdown)
        */
       async closeAll(): Promise<void> {
-        return closeAllConnections(state);
+        state.closePromise ??= closeAllConnections(state).finally(() => {
+          state.closePromise = undefined;
+        });
+        return state.closePromise;
       },
 
       /**

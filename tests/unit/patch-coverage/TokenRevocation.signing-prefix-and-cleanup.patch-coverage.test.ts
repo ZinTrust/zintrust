@@ -116,12 +116,13 @@ describe('patch coverage: TokenRevocation signing prefix + memory/db cleanup bra
     jwtDecodeImpl = null;
   });
 
-  it('covers database cleanup failure debug branch and non-expired return true', async () => {
+  it('exposes explicit database cleanup failures and fails closed on read errors', async () => {
     vi.resetModules();
 
     const debug = vi.fn();
     loggerDebugImpl = debug;
 
+    let failRead = false;
     const db = {
       table: () => ({
         where: (field: string) => ({
@@ -130,6 +131,7 @@ describe('patch coverage: TokenRevocation signing prefix + memory/db cleanup bra
             return 1;
           },
           async first() {
+            if (failRead) throw new Error('read-fail');
             return { jti: 'id', expires_at_ms: Date.now() + 60_000 };
           },
         }),
@@ -144,12 +146,9 @@ describe('patch coverage: TokenRevocation signing prefix + memory/db cleanup bra
     const { TokenRevocation } = await import('../../../src/index');
     TokenRevocation._resetForTests();
 
-    // call enough times to trigger maybeCleanup (250th)
-    for (let i = 0; i < 249; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      await TokenRevocation.isRevoked('x');
-    }
-
+    await expect(TokenRevocation.isRevoked('x')).resolves.toBe(true);
+    await expect(TokenRevocation.cleanupExpired()).rejects.toThrow('cleanup-fail');
+    failRead = true;
     await expect(TokenRevocation.isRevoked('x')).resolves.toBe(true);
     expect(debug).toHaveBeenCalled();
 

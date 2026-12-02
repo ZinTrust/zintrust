@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { QueryBuilder } from '@orm/QueryBuilder';
+
 /**
  * Durable Object isolates never run the main Worker boot, so the JWT session
  * auth store must register its connection lazily (or accept an explicit one).
@@ -8,13 +10,14 @@ const state = vi.hoisted(() => {
   const table = {
     where: vi.fn(),
     first: vi.fn(),
-    update: vi.fn(async () => undefined),
-    insert: vi.fn(async () => undefined),
+    upsert: vi.fn(),
     delete: vi.fn(async () => undefined),
   };
 
   return {
     table,
+    databaseType: 'sqlite',
+    execute: vi.fn(async () => ({ rows: [], rowCount: 1, lastInsertId: null })),
     registered: false,
     registrationCalls: 0,
     useDatabaseCalls: [] as Array<{ config: unknown; connection: string }>,
@@ -77,6 +80,15 @@ vi.mock('@orm/Database', () => ({
     if (!state.registered && config === undefined) {
       throw new Error(`Database connection '${connection}' is not registered`);
     }
+    if (typeof config === 'object' && config !== null && 'driver' in config) {
+      state.databaseType = String((config as { driver: unknown }).driver);
+    }
+    state.table.upsert.mockImplementation((values, conflictColumns) =>
+      QueryBuilder.create('zintrust_jwt_revocations', {
+        execute: state.execute,
+        getType: () => state.databaseType,
+      } as never).upsert(values, conflictColumns)
+    );
     return { table: () => state.table };
   },
 }));
@@ -94,10 +106,12 @@ describe('JwtSessions in a Durable Object isolate', () => {
     state.registered = false;
     state.registrationCalls = 0;
     state.useDatabaseCalls.length = 0;
+    state.databaseType = 'sqlite';
+    state.execute.mockClear();
+    state.execute.mockResolvedValue({ rows: [], rowCount: 1, lastInsertId: null });
+    state.table.upsert.mockClear();
     state.table.where.mockReturnThis();
     state.table.first.mockResolvedValue(null);
-    state.table.update.mockResolvedValue(undefined);
-    state.table.insert.mockResolvedValue(undefined);
     state.table.delete.mockResolvedValue(undefined);
     delete (globalThis as unknown as { env?: unknown }).env;
   });
@@ -127,7 +141,15 @@ describe('JwtSessions in a Durable Object isolate', () => {
 
     await sessions.register('token');
     expect(state.registrationCalls).toBe(0);
-    expect(state.useDatabaseCalls).toContainEqual({ config: { driver: 'd1', d1 }, connection: 'default' });
+    expect(state.useDatabaseCalls).toContainEqual({
+      config: { driver: 'd1', d1 },
+      connection: 'default',
+    });
+    expect(state.execute).toHaveBeenCalledWith(
+      expect.stringContaining('ON CONFLICT ("jti") DO UPDATE'),
+      ['do-jti', 'do-user', 'do-user', expect.any(Number), 'active'],
+      false
+    );
 
     state.table.first.mockResolvedValue({ expires_at_ms: String(Date.now() + 60_000) });
     expect(await sessions.isActive('token')).toBe(true);

@@ -5,6 +5,7 @@
 
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
+import { ErrorFactory } from '@exceptions/ZintrustError';
 import type { IRequest } from '@http/Request';
 import type { IResponse } from '@http/Response';
 import { MultipartParser } from '@http/parsers/MultipartParser';
@@ -40,7 +41,10 @@ const toBuffer = (chunk: unknown): Buffer => {
   return Buffer.from(String(chunk));
 };
 
-const validateSize = (bytes: Buffer, maxBytes: number): ReadBodyResult | null => {
+const validateSize = (
+  bytes: Buffer,
+  maxBytes: number
+): Extract<ReadBodyResult, { ok: false }> | null => {
   if (bytes.length > maxBytes) {
     return { ok: false, statusCode: 413, message: 'Payload Too Large' };
   }
@@ -270,10 +274,27 @@ const applyParsedRequestBody = (
   return true;
 };
 
+const resolvePositiveBodySize = (name: string, defaultValue: number): number => {
+  const raw = Env.get(name, String(defaultValue)).trim();
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw ErrorFactory.createConfigError(`${name} must be a positive integer number of bytes`);
+  }
+  const size = Number(raw);
+  if (!Number.isSafeInteger(size)) {
+    throw ErrorFactory.createConfigError(`${name} must be a positive integer number of bytes`);
+  }
+  return size;
+};
+
 const getMaxBodySize = (contentType: string): number => {
   const isJson = contentType.includes('application/json');
-  const maxJsonSize = Env.getInt('MAX_JSON_SIZE', 1024 * 1024);
-  return isJson ? maxJsonSize : Env.MAX_BODY_SIZE;
+  const defaultMaxBodySize =
+    Number.isSafeInteger(Env.MAX_BODY_SIZE) && Env.MAX_BODY_SIZE > 0
+      ? Env.MAX_BODY_SIZE
+      : 10 * 1024 * 1024;
+  return isJson
+    ? resolvePositiveBodySize('MAX_JSON_SIZE', 1024 * 1024)
+    : resolvePositiveBodySize('MAX_BODY_SIZE', defaultMaxBodySize);
 };
 
 const reuseExistingRawBody = (
@@ -281,8 +302,22 @@ const reuseExistingRawBody = (
   res: IResponse,
   contentType: string,
   existingBytes: unknown,
-  existingText: unknown
+  existingText: unknown,
+  maxBytes: number
 ): boolean => {
+  const bytesSizeError = Buffer.isBuffer(existingBytes)
+    ? validateSize(existingBytes, maxBytes)
+    : null;
+  const textSizeError =
+    typeof existingText === 'string'
+      ? validateSize(Buffer.from(existingText, 'utf-8'), maxBytes)
+      : null;
+  const sizeError = bytesSizeError ?? textSizeError;
+  if (sizeError !== null) {
+    res.setStatus(sizeError.statusCode).json({ error: sizeError.message });
+    return false;
+  }
+
   const rawResult = convertExistingToRawResult(existingBytes, existingText);
 
   req.context['rawBodyBytes'] = rawResult.bytes;
@@ -290,7 +325,7 @@ const reuseExistingRawBody = (
     setLazyRawBodyText(
       req,
       rawResult.bytes,
-      typeof existingText === 'string' ? existingText : undefined
+      Buffer.isBuffer(existingBytes) || typeof existingText !== 'string' ? undefined : existingText
     );
   } else {
     req.context['rawBodyText'] = undefined;
@@ -460,7 +495,7 @@ export const bodyParsingMiddleware: Middleware = async (
 
   // Read or reuse raw body
   if (hasExisting) {
-    if (!reuseExistingRawBody(req, res, contentType, existingBytes, existingText)) {
+    if (!reuseExistingRawBody(req, res, contentType, existingBytes, existingText, maxBytes)) {
       return;
     }
   } else {

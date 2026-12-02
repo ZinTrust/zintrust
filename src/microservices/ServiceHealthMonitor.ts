@@ -131,7 +131,7 @@ async function checkDependencyService(depService: string): Promise<boolean> {
     const url = `http://localhost:7777/health?service=${depService}`;
 
     // SSRF Protection
-    validateUrl(url);
+    validateUrl(url, ['localhost']);
 
     const depResponse = await fetch(url, {
       signal: AbortSignal.timeout(2000),

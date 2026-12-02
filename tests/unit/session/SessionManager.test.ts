@@ -14,7 +14,11 @@ describe('SessionManager', () => {
   });
 
   it('getIdFromRequest prefers cookie, then header, then req.sessionId, then req.context', () => {
-    const sessions = SessionManager.create({ cookieName: 'SID', headerName: 'x-sid' });
+    const sessions = SessionManager.create({
+      cookieName: 'SID',
+      headerName: 'x-sid',
+      allowHeaderId: true,
+    });
 
     const req = {
       getHeader: (name: string) => {
@@ -112,6 +116,49 @@ describe('SessionManager', () => {
     const id = await sessions.ensureSessionId(req as any, res as any);
     expect(id).toBe('existing');
     expect(responseHeaders['Set-Cookie']).toBeUndefined();
+  });
+
+  it('ignores header-supplied identity by default and validates identifiers', () => {
+    const sessions = SessionManager.create({ cookieName: 'SID', headerName: 'x-sid' });
+    const req = {
+      getHeader: (name: string) => (name === 'x-sid' ? 'attacker-chosen' : undefined),
+      context: {},
+    };
+
+    expect(sessions.getIdFromRequest(req)).toBeUndefined();
+    expect(sessions.getIdFromCookieHeader('SID=bad%20id')).toBeUndefined();
+    expect(sessions.getIdFromCookieHeader(`SID=${'a'.repeat(129)}`)).toBeUndefined();
+  });
+
+  it('regenerates the id, removes old state, and replaces the session cookie', async () => {
+    const sessions = SessionManager.create({ cookieName: 'SID' });
+    const oldSession = sessions.get('old-session');
+    oldSession.set('authenticated', true);
+    const req = {
+      getHeader: (name: string) => (name === 'cookie' ? 'SID=old-session' : undefined),
+      sessionId: 'old-session',
+      context: { sessionId: 'old-session' },
+    };
+    const responseHeaders: Record<string, unknown> = {
+      'Set-Cookie': ['other=kept', 'SID=stale'],
+    };
+    const res = {
+      getHeader: (name: string) => responseHeaders[name],
+      setHeader: (name: string, value: string | string[]) => {
+        responseHeaders[name] = value;
+      },
+    };
+
+    const newId = await sessions.regenerateSessionId(req, res);
+
+    expect(newId).not.toBe('old-session');
+    expect(req.sessionId).toBe(newId);
+    expect(req.context.sessionId).toBe(newId);
+    expect(sessions.get('old-session').all()).toEqual({});
+    expect(responseHeaders['Set-Cookie']).toEqual([
+      'other=kept',
+      expect.stringContaining(`SID=${newId}`),
+    ]);
   });
 
   it('session API supports set/get/has/forget/all/clear and cleanup removes expired sessions', () => {
