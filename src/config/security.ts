@@ -45,8 +45,10 @@ function resolveRequiredSecret(secretName: string, configured: string): string {
   try {
     return randomBytes(32).toString('hex');
   } catch {
-    // Last-resort dev-only fallback if the runtime has no CSPRNG at all.
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; // NOSONAR
+    throw ErrorFactory.createConfigError(
+      `Unable to generate secure secret for ${secretName}: cryptographically secure RNG unavailable`,
+      { secretName }
+    );
   }
 }
 
