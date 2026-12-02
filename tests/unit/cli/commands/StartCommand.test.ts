@@ -191,6 +191,7 @@ describe('StartCommand', () => {
 
   it('should start in wrangler mode when --wrangler is provided', async () => {
     const command = StartCommand.create();
+    process.env['HOST'] = 'localhost';
     vi.mocked(fs.existsSync).mockImplementation((p: any) => {
       if (p.toString().endsWith('wrangler.toml')) return true;
       return false;
@@ -202,7 +203,65 @@ describe('StartCommand', () => {
     expect(SpawnUtil.spawnAndWait).toHaveBeenCalledWith(
       expect.objectContaining({
         command: 'wrangler',
-        args: expect.arrayContaining(['dev']),
+        args: ['dev'],
+      })
+    );
+  });
+
+  it('forwards --host and --ip to Wrangler and warns for non-loopback addresses', async () => {
+    delete process.env['HOST'];
+    vi.mocked(fs.existsSync).mockImplementation((p: any) => {
+      if (p.toString().endsWith('wrangler.toml')) return true;
+      return false;
+    });
+    vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(process.exit).mockImplementation(() => undefined as never);
+
+    try {
+      const parseWithHostFlag = async (hostFlag: string): Promise<void> => {
+        await StartCommand.create()
+          .getCommand()
+          .parseAsync(['--wrangler', hostFlag, '0.0.0.0', '--port', '8787'], { from: 'user' });
+      };
+      await parseWithHostFlag('--host');
+      await parseWithHostFlag('--ip');
+
+      expect(SpawnUtil.spawnAndWait).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          command: 'wrangler',
+          args: expect.arrayContaining(['--ip', '0.0.0.0', '--port', '8787']),
+        })
+      );
+      expect(SpawnUtil.spawnAndWait).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          command: 'wrangler',
+          args: expect.arrayContaining(['--ip', '0.0.0.0', '--port', '8787']),
+        })
+      );
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('0.0.0.0'));
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('uses a non-localhost HOST environment value when no bind option is supplied', async () => {
+    const command = StartCommand.create();
+    process.env['HOST'] = '192.168.1.20';
+    vi.mocked(fs.existsSync).mockImplementation((p: any) => {
+      if (p.toString().endsWith('wrangler.toml')) return true;
+      return false;
+    });
+    vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
+
+    await expect(command.execute({ wrangler: true })).rejects.toThrow(/process.exit/);
+
+    expect(SpawnUtil.spawnAndWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'wrangler',
+        args: expect.arrayContaining(['--ip', '192.168.1.20']),
       })
     );
   });
