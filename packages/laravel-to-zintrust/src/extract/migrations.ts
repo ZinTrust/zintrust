@@ -1,4 +1,14 @@
-import { identifierName, isNode, kindOf, nodeList, snippetOf, staticCallName, stringValue, walk } from '../php/ast.js';
+import {
+  identifierName,
+  isNode,
+  kindOf,
+  nodeList,
+  snippetOf,
+  staticCallName,
+  stringValue,
+  walk,
+  type PhpNode,
+} from '../php/ast.js';
 import { makeItem, normalizeTargetPath } from '../item.js';
 import type { ManifestItem, ParsedSource } from '../types.js';
 
@@ -27,33 +37,59 @@ const COLUMN_TYPES: readonly string[] = Object.freeze([
   'rememberToken',
 ]);
 
-const index = (column: ReturnType<typeof kindOf>, name: string): string | undefined => {
-  let found: string | undefined;
-  walk(column ?? { kind: 'none' }, (node) => {
-    if (node.kind !== 'call') return;
-    const lookup = kindOf(node.what, 'propertylookup');
-    if (lookup === undefined) return;
-    const method = identifierName(lookup.offset);
-    if (method === 'unique' || method === 'index' || method === 'primary') found = method;
-  });
-  return found === undefined ? undefined : `${name}:${found}`;
+const MODIFIERS = new Set(['unique', 'index', 'primary']);
+
+const methodNameOf = (node: PhpNode): string | undefined => {
+  const lookup = kindOf(node.what, 'propertylookup');
+  if (lookup === undefined) return undefined;
+  return identifierName(lookup.offset);
+};
+
+/** Walk a fluent chain (`string(...)->nullable()->unique()`) back to the column call. */
+const baseColumnCall = (value: unknown): PhpNode | undefined => {
+  let current: unknown = value;
+  const seen = new Set<unknown>();
+  while (isNode(current) && !seen.has(current)) {
+    seen.add(current);
+    if (current.kind !== 'call') return undefined;
+    const method = methodNameOf(current);
+    if (method !== undefined && COLUMN_TYPES.includes(method)) return current;
+    current = kindOf(current.what, 'propertylookup')?.what;
+  }
+  return undefined;
 };
 
 const columnsOf = (closure: ReturnType<typeof kindOf>): Array<Record<string, unknown>> => {
   const columns: Array<Record<string, unknown>> = [];
+  const recorded = new Map<PhpNode, Record<string, unknown>>();
   if (closure === undefined) return columns;
-  walk(closure, (node) => {
-    if (node.kind !== 'call') return;
-    const lookup = kindOf(node.what, 'propertylookup');
-    if (lookup === undefined || identifierName(lookup.offset) === undefined) return;
-    const type = identifierName(lookup.offset) ?? '';
-    if (!COLUMN_TYPES.includes(type)) return;
+  const record = (node: PhpNode, modifier?: string): void => {
+    const type = methodNameOf(node) ?? '';
+    const existing = recorded.get(node);
+    if (existing !== undefined) {
+      if (modifier !== undefined) existing.index = `${type}:${modifier}`;
+      return;
+    }
     const first = nodeList(node.arguments)[0];
-    columns.push({
+    const column: Record<string, unknown> = {
       type,
       name: stringValue(first) ?? type,
-      index: index(node, type),
-    });
+    };
+    if (modifier !== undefined) column.index = `${type}:${modifier}`;
+    recorded.set(node, column);
+    columns.push(column);
+  };
+  walk(closure, (node) => {
+    if (node.kind !== 'call') return;
+    const method = methodNameOf(node);
+    if (method === undefined) return;
+    if (COLUMN_TYPES.includes(method)) {
+      record(node);
+      return;
+    }
+    if (!MODIFIERS.has(method)) return;
+    const base = baseColumnCall(kindOf(node.what, 'propertylookup')?.what);
+    if (base !== undefined) record(base, method);
   });
   return columns;
 };

@@ -1,11 +1,11 @@
 import { SeederDiscovery } from '@zintrust/core/seeders';
 import { SeederLoader } from '@zintrust/core/seeders';
-import { path } from '@zintrust/core/node';
+import { path, url } from '@zintrust/core/node';
 import type { IDatabase } from '@zintrust/core/orm';
 
 export const DatabaseSeeder = Object.freeze({
   async run(db: IDatabase): Promise<void> {
-    const dir = path.dirname(new URL(import.meta.url).pathname);
+    const dir = path.dirname(url.fileURLToPath(import.meta.url));
     const files = SeederDiscovery.listSeederFiles(dir).filter((filePath) => {
       const base = path.basename(filePath, path.extname(filePath));
       return base !== 'DatabaseSeeder';

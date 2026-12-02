@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IRequest } from '@/http/Request';
 import type { IResponse } from '@/http/Response';
 import { CsrfMiddleware } from '@/middleware/CsrfMiddleware';
+import { SESSION_REGENERATE_LOCALS_KEY } from '@/session/SessionManager';
 
 vi.mock('@/common/utility', () => ({
   generateSecureJobId: vi.fn(async () => 'secure-session-id'),
@@ -118,6 +119,29 @@ describe('CsrfMiddleware', () => {
 
     await middleware(req, res, next);
     expect(next).toHaveBeenCalledTimes(2); // Once for GET, once for POST
+  });
+
+  it('rotates the CSRF-bound session and both cookies after successful authentication', async () => {
+    const middleware = CsrfMiddleware.create();
+    requestHeaders.cookie = 'ZIN_SESSION_ID=before-login';
+    await middleware(req, res, next);
+    const oldToken = res.locals['csrfToken'];
+    const rotate = res.locals[SESSION_REGENERATE_LOCALS_KEY] as () => Promise<string>;
+
+    const newSessionId = await rotate();
+
+    expect(newSessionId).not.toBe('before-login');
+    expect((req.context as Record<string, unknown>)['sessionId']).toBe(newSessionId);
+    const cookies = responseHeaders['set-cookie'];
+    const flattened = (Array.isArray(cookies) ? cookies : [cookies]).filter(
+      (cookie): cookie is string => typeof cookie === 'string'
+    );
+    expect(flattened.some((cookie) => cookie.includes(`ZIN_SESSION_ID=${newSessionId}`))).toBe(
+      true
+    );
+    expect(flattened.some((cookie) => cookie.includes(`XSRF-TOKEN=${oldToken}`))).toBe(false);
+    expect(flattened.some((cookie) => cookie.includes('XSRF-TOKEN='))).toBe(true);
+    expect(res.locals['csrfToken']).not.toBe(oldToken);
   });
 
   it('should reject a CSRF cookie without an echoed header or body token', async () => {

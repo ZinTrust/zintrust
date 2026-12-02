@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@config/logger', () => ({
   Logger: {
     error: vi.fn(),
+    warn: vi.fn(),
   },
 }));
 
@@ -45,14 +46,27 @@ describe('Security Config', () => {
     expect(securityConfig.session).toBeDefined();
   });
 
-  it('should fall back to dev secret when JWT_SECRET is missing in development', async () => {
+  it('uses a cached random secret when JWT_SECRET is missing in development', async () => {
     const { securityConfig } = await loadSecurity({
       NODE_ENV: 'development',
       JWT_ENABLED: 'true',
       JWT_SECRET: '',
       APP_KEY: '',
     });
-    expect(securityConfig.jwt.secret).toBe('dev-unsafe-jwt-secret');
+    const secret = securityConfig.jwt.secret;
+    expect(secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(securityConfig.jwt.secret).toBe(secret);
+  });
+
+  it('derives a stable JWT-specific key without reusing APP_KEY', async () => {
+    const { securityConfig } = await loadSecurity({ APP_KEY: 'test-master-key' });
+    const secret = securityConfig.jwt.secret;
+    expect(secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(secret).not.toBe('test-master-key');
+    const reloaded = await loadSecurity({ APP_KEY: 'test-master-key' });
+    expect(reloaded.securityConfig.jwt.secret).toBe(secret);
+    const changed = await loadSecurity({ APP_KEY: 'another-test-master-key' });
+    expect(changed.securityConfig.jwt.secret).not.toBe(secret);
   });
 
   it('should throw when JWT_SECRET is missing in production', async () => {

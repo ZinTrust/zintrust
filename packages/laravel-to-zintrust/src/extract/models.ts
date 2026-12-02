@@ -1,5 +1,5 @@
 import { identifierName, isNode, kindOf, nodeList, snippetOf, walk } from '../php/ast.js';
-import { makeItem, normalizeTargetPath } from '../item.js';
+import { artifactId, makeItem, normalizeTargetPath } from '../item.js';
 import type { ManifestItem, ParsedSource } from '../types.js';
 
 const BASES: readonly string[] = ['Model', 'Authenticatable', 'Pivot', 'MorphPivot'];
@@ -102,7 +102,7 @@ export const extractModels = (parsed: ParsedSource): ManifestItem[] => {
     const sourceSnippet = snippetOf(classNode, parsed.source);
     items.push(
       makeItem({
-        id: `model:${name}`,
+        id: artifactId('model', legacyPath, name),
         kind: 'model',
         legacyPath,
         legacyNote: legacyPath.startsWith('app/User.php') ? 'Laravel 6/7 default location' : undefined,
@@ -125,7 +125,7 @@ export const extractModels = (parsed: ParsedSource): ManifestItem[] => {
     for (const relation of relationCalls(classNode.body)) {
       items.push(
         makeItem({
-          id: `relationship:${name}::${relation.method}`,
+          id: artifactId('relationship', legacyPath, `${name}::${relation.method}`),
           kind: 'relationship',
           legacyPath,
           file: legacyPath,

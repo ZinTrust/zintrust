@@ -65,7 +65,9 @@ describe('AuthController.login', () => {
     const { AuthController } = await import('../../app/Controllers/AuthController');
 
     const req: any = { getRaw: () => ({ socket: { remoteAddress: '1.2.3.4' } }) };
+    const regenerateSessionId = vi.fn(async () => 'rotated');
     const res: any = {
+      locals: { regenerateSessionId },
       json: (p: any) => (res.payload = p),
       setStatus: (_s: number) => ({ json: (p: any) => (res.payload = p) }),
     };
@@ -73,6 +75,7 @@ describe('AuthController.login', () => {
     await AuthController.create().login(req, res);
 
     expect(jwtSpy).toHaveBeenCalled();
+    expect(regenerateSessionId).toHaveBeenCalledOnce();
     const arg = jwtSpy.mock.calls[0][0];
     expect(arg.sub).toBe('123');
   });

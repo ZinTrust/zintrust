@@ -4,6 +4,7 @@
  */
 
 import type { CacheDriver } from '@cache/CacheDriver';
+import { parseRateLimitState, RATE_LIMIT_CONSUME_SCRIPT } from '@cache/RateLimitStore';
 import { Cloudflare } from '@config/cloudflare';
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
@@ -21,6 +22,7 @@ type RedisClientLike = {
   exists: (...keys: string[]) => Promise<number>;
   incrby?: (key: string, amount: number) => Promise<number>;
   decrby?: (key: string, amount: number) => Promise<number>;
+  eval?: (script: string, numKeys: number, ...args: string[]) => Promise<unknown>;
 };
 
 type SocketListener = (...args: unknown[]) => void;
@@ -102,6 +104,20 @@ const createIoredisClient = (params: {
 // Redis driver objects keep each cache operation together for parity across transports.
 // eslint-disable-next-line max-lines-per-function
 const createCacheDriverFromIoredisClient = (client: RedisClientLike): CacheDriver => ({
+  async consumeRateLimit(key, windowMs) {
+    if (typeof client.eval !== 'function') {
+      throw ErrorFactory.createConfigError('Redis rate limiting requires atomic EVAL support');
+    }
+    return parseRateLimitState(
+      await client.eval(
+        RATE_LIMIT_CONSUME_SCRIPT,
+        1,
+        RedisKeys.createCacheKey(key),
+        String(windowMs)
+      )
+    );
+  },
+
   async get<T>(key: string): Promise<T | null> {
     try {
       const prefixedKey = RedisKeys.createCacheKey(key);

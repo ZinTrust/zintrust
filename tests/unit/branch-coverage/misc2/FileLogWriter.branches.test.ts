@@ -17,13 +17,17 @@ const m = vi.hoisted(() => ({
   ensureDirSafe: vi.fn(),
   createWriteStream: undefined as unknown,
   streamWrite: vi.fn((_lines: string, cb?: (error?: Error | null) => void) => cb?.(null)),
-  streamEnd: vi.fn(),
+  streamEnd: vi.fn((callback?: () => void) => callback?.()),
 }));
 
 vi.mock('@config/env', () => ({
   Env: {
-    get LOG_ROTATION_DAYS() { return m.env['LOG_ROTATION_DAYS']; },
-    get LOG_ROTATION_SIZE() { return m.env['LOG_ROTATION_SIZE']; },
+    get LOG_ROTATION_DAYS() {
+      return m.env['LOG_ROTATION_DAYS'];
+    },
+    get LOG_ROTATION_SIZE() {
+      return m.env['LOG_ROTATION_SIZE'];
+    },
     getInt: (key: string, fallback = 0) => m.env[key] ?? fallback,
   },
 }));
@@ -40,8 +44,9 @@ vi.mock('@node-singletons/fs', () => ({
   unlinkSync: (...args: unknown[]) => m.unlinkSync(...args),
   renameSync: (...args: unknown[]) => m.renameSync(...args),
   mkdirSync: (...args: unknown[]) => m.mkdirSync(...args),
-  createWriteStream: (...args: unknown[]) =>
-    (m.createWriteStream as (...inner: unknown[]) => unknown)(...args),
+  get createWriteStream() {
+    return m.createWriteStream;
+  },
 }));
 
 const load = async () => {
@@ -58,6 +63,7 @@ const useStreams = () => {
     end: (...args: unknown[]) => m.streamEnd(...args),
     destroyed: false,
     on: vi.fn(),
+    destroy: vi.fn(),
   }));
 };
 
@@ -97,7 +103,10 @@ describe('FileLogWriter remaining branches', () => {
     expect(FileLogWriter.write('first')).toBe(true);
     expect(FileLogWriter.write('second')).toBe(true);
     await new Promise((resolve) => process.nextTick(resolve));
-    expect(m.streamWrite).toHaveBeenCalledWith(expect.stringContaining('first'), expect.any(Function));
+    expect(m.streamWrite).toHaveBeenCalledWith(
+      expect.stringContaining('first'),
+      expect.any(Function)
+    );
 
     const cb = m.streamWrite.mock.calls[0]?.[1] as (error: Error | null) => void;
     expect(() => cb(new Error('write failed'))).not.toThrow();
@@ -109,7 +118,7 @@ describe('FileLogWriter remaining branches', () => {
     await new Promise((resolve) => process.nextTick(resolve));
     expect(streamFn).toHaveBeenCalledTimes(2);
 
-    FileLogWriter.flush();
+    await FileLogWriter.flush();
     expect(m.streamEnd).toHaveBeenCalled();
   });
 
@@ -156,6 +165,7 @@ describe('FileLogWriter remaining branches', () => {
     m.existsSync.mockReturnValue(true);
     const FileLogWriter = await load();
     expect(FileLogWriter.write('after rotation')).toBe(true);
+    await FileLogWriter.flush();
     expect(m.renameSync).toHaveBeenCalledWith(
       expect.stringContaining('app-'),
       expect.stringContaining('-')
@@ -182,9 +192,7 @@ describe('FileLogWriter remaining branches', () => {
       return [];
     });
     m.statSync.mockImplementation((target: unknown) => ({
-      mtime: String(target).includes('9999')
-        ? new Date(0)
-        : new Date('2020-01-01T00:00:00Z'),
+      mtime: String(target).includes('9999') ? new Date(0) : new Date('2020-01-01T00:00:00Z'),
       size: 60,
     }));
 
@@ -193,7 +201,7 @@ describe('FileLogWriter remaining branches', () => {
     expect(m.unlinkSync).toHaveBeenCalledWith(expect.stringContaining(`app-${oldDate}.log`));
     expect(m.unlinkSync).toHaveBeenCalledWith(expect.stringContaining('app-9999-99-99.log'));
 
-    const deleted = FileLogWriter.flush();
+    const deleted = await FileLogWriter.flush();
     expect(deleted).toBeUndefined();
 
     m.unlinkSync.mockClear();
@@ -212,17 +220,18 @@ describe('FileLogWriter remaining branches', () => {
     m.readdirSync.mockImplementationOnce(() => {
       throw new Error('readdir failed');
     });
-    expect(module.cleanOnce({ logsDir: '/logs', keepDays: 3, maxTotalSize: 50, keepFiles: 1 })).toEqual(
-      []
-    );
+    expect(
+      module.cleanOnce({ logsDir: '/logs', keepDays: 3, maxTotalSize: 50, keepFiles: 1 })
+    ).toEqual([]);
   });
 
-  it('uses the append fallback for pending writes when streams disappear', async () => {
+  it('reports a dropped queued write when stream support disappears without blocking on sync I/O', async () => {
     const FileLogWriter = await load();
     expect(FileLogWriter.write('buffered')).toBe(true);
     noStreams();
-    await new Promise((resolve) => process.nextTick(resolve));
-    expect(m.appendFileSync).toHaveBeenCalledWith(expect.stringContaining('app-'), 'buffered\n');
+    await FileLogWriter.flush();
+    expect(m.appendFileSync).not.toHaveBeenCalled();
+    expect(FileLogWriter.getStatus()).toMatchObject({ pendingBytes: 0, droppedWrites: 1 });
   });
 
   it('skips appendFileSafe for pending writes in a Workers runtime', async () => {

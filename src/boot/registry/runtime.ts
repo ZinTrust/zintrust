@@ -320,7 +320,7 @@ const registerFileLogFlushHook = (shutdownManager: IShutdownManager): void => {
   shutdownManager.add(async () => {
     try {
       const mod = await import('@config/FileLogWriter');
-      mod.FileLogWriter.flush();
+      await mod.FileLogWriter.flush();
     } catch {
       /* ignore import failures in restrictive runtimes */
     }
@@ -883,10 +883,10 @@ const createShutdownLifecycle = (params: LifecycleParams): (() => Promise<void>)
     }
 
     try {
-      const fileLogWriter = await tryImportOptional<{ FileLogWriter: { flush: () => void } }>(
-        '@config/FileLogWriter'
-      );
-      fileLogWriter?.FileLogWriter?.flush?.();
+      const fileLogWriter = await tryImportOptional<{
+        FileLogWriter: { flush: () => Promise<void> | void };
+      }>('@config/FileLogWriter');
+      await fileLogWriter?.FileLogWriter?.flush?.();
     } catch {
       /* best-effort */
     }

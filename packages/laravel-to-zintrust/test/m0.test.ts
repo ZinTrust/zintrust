@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { extractJobs } from '../src/extract/jobs.js';
 import { analyzeProject, detectLaravelVersion, parsePhp } from '../src/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -87,6 +89,61 @@ describe('M0 inventory', () => {
       expect(names).toContain('user_id');
       expect(names).toContain('title');
       expect(details.anonymousClass).toBe(true);
+    }
+  });
+
+  it('keeps fluent unique modifiers and namespaced job settings', () => {
+    const users = analyzeProject(fixturePath('laravel-6')).items.find(
+      (item) => item.kind === 'migration' && item.source.symbol === 'users'
+    );
+    const columns = (users?.details?.columns ?? []) as Array<{ name?: string; index?: string }>;
+    expect(columns.find((column) => column.name === 'email')?.index).toBe('string:unique');
+
+    const job = analyzeProject(fixturePath('laravel-9')).items.find((item) => item.kind === 'job');
+    expect(job?.id).toBe('job:app/Jobs/SendWelcomeEmail.php:SendWelcomeEmail');
+    expect(job?.warnings).toContain('ShouldBeUnique needs manual uniqueness mapping');
+    expect(job?.details?.tries).toBe(3);
+    expect(job?.details?.timeout).toBe(60);
+
+    const typed = parsePhp(
+      [
+        '<?php',
+        'namespace App\\Jobs;',
+        'class SendWelcomeEmail implements ShouldQueue {',
+        '    public int $tries = 3;',
+        '    public int $timeout = 90;',
+        '}',
+      ].join('\n'),
+      '8.0',
+      'app/Jobs/RetryJob.php'
+    );
+    const [typedJob] = extractJobs({
+      file: 'app/Jobs/RetryJob.php',
+      source: '',
+      ast: typed.ast,
+    });
+    expect(typedJob?.details?.tries).toBe(3);
+    expect(typedJob?.details?.timeout).toBe(90);
+    expect(typed.warning).toBeUndefined();
+  });
+
+  it('keeps same-named controllers in different directories', () => {
+    const repo = mkdtempSync(path.join(tmpdir(), 'l2z-controllers-'));
+    try {
+      for (const relative of ['app/Http/Controllers/Admin', 'app/Http/Controllers/Api']) {
+        mkdirSync(path.join(repo, relative), { recursive: true });
+        writeFileSync(
+          path.join(repo, relative, 'UserController.php'),
+          '<?php\nnamespace App\\Http\\Controllers;\nclass UserController {}\n'
+        );
+      }
+      const ids = analyzeProject(repo).items.filter((item) => item.kind === 'controller').map((item) => item.id);
+      expect(ids).toEqual([
+        'controller:app/Http/Controllers/Admin/UserController.php:UserController',
+        'controller:app/Http/Controllers/Api/UserController.php:UserController',
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 

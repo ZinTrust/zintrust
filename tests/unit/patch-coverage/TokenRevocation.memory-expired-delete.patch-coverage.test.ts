@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const b64url = (input: string): string =>
   Buffer.from(input, 'utf-8')
@@ -7,9 +7,9 @@ const b64url = (input: string): string =>
     .replaceAll('/', '_')
     .replaceAll('=', '');
 
-const makeJwtWithExp = (expSeconds: number): string => {
+const makeJwtWithExp = (expSeconds: number, extra: Record<string, unknown> = {}): string => {
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = b64url(JSON.stringify({ exp: expSeconds }));
+  const payload = b64url(JSON.stringify({ exp: expSeconds, ...extra }));
   return `${header}.${payload}.sig`;
 };
 
@@ -40,14 +40,8 @@ describe('patch coverage: TokenRevocation memory expired delete branch', () => {
     process.env['JWT_REVOCATION_DRIVER'] = 'memory';
 
     const nowSpy = vi.spyOn(Date, 'now');
-    // Date.now call order:
-    // 1) revoke() -> memory cleanupExpired
-    // 2) isRevoked() -> memory cleanupExpired
-    // 3) isRevoked() -> expiry comparison
-    nowSpy
-      .mockImplementationOnce(() => 0)
-      .mockImplementationOnce(() => 0)
-      .mockImplementationOnce(() => 2000);
+    // The per-key expiry check runs without an eager full-store sweep.
+    nowSpy.mockImplementationOnce(() => 2000);
 
     try {
       const { TokenRevocation } = await import('../../../src/security/TokenRevocation');
@@ -62,6 +56,55 @@ describe('patch coverage: TokenRevocation memory expired delete branch', () => {
       nowSpy.mockRestore();
       if (prev === undefined) delete process.env['JWT_REVOCATION_DRIVER'];
       else process.env['JWT_REVOCATION_DRIVER'] = prev;
+    }
+  });
+
+  it('caps memory entries after expiry cleanup and does not evict on existing-id updates', async () => {
+    vi.resetModules();
+    const previousDriver = process.env['JWT_REVOCATION_DRIVER'];
+    const previousLimit = process.env['MAX_MEMORY_ENTRIES'];
+    process.env['JWT_REVOCATION_DRIVER'] = 'memory';
+    process.env['MAX_MEMORY_ENTRIES'] = '2';
+
+    try {
+      const { TokenRevocation } = await import('../../../src/security/TokenRevocation');
+      TokenRevocation._resetForTests();
+
+      const exp = Math.floor(Date.now() / 1000) + 60;
+      const tokenA = makeJwtWithExp(exp, { jti: 'a' });
+      const tokenAUpdated = makeJwtWithExp(exp + 10, { jti: 'a' });
+      const tokenB = makeJwtWithExp(exp, { jti: 'b' });
+      const tokenC = makeJwtWithExp(exp, { jti: 'c' });
+      const expiredToken = makeJwtWithExp(exp - 120, { jti: 'expired' });
+
+      await TokenRevocation.revoke(`Bearer ${tokenA}`);
+      await TokenRevocation.revoke(`Bearer ${expiredToken}`);
+      await TokenRevocation.revoke(`Bearer ${tokenB}`);
+      await expect(TokenRevocation.isRevoked(tokenA)).resolves.toBe(true);
+      await expect(TokenRevocation.isRevoked(expiredToken)).resolves.toBe(false);
+      TokenRevocation._resetForTests();
+
+      await TokenRevocation.revoke(`Bearer ${tokenA}`);
+      await TokenRevocation.revoke(`Bearer ${tokenB}`);
+      await TokenRevocation.revoke(`Bearer ${tokenAUpdated}`);
+      await expect(TokenRevocation.isRevoked(tokenAUpdated)).resolves.toBe(true);
+      await expect(TokenRevocation.isRevoked(tokenB)).resolves.toBe(true);
+
+      await TokenRevocation.revoke(`Bearer ${tokenC}`);
+      await expect(TokenRevocation.isRevoked(tokenA)).resolves.toBe(false);
+      await expect(TokenRevocation.isRevoked(tokenB)).resolves.toBe(true);
+      await expect(TokenRevocation.isRevoked(tokenC)).resolves.toBe(true);
+
+      process.env['MAX_MEMORY_ENTRIES'] = '1invalid';
+      TokenRevocation._resetForTests();
+      await expect(TokenRevocation.revoke(`Bearer ${tokenA}`)).rejects.toThrow(
+        'MAX_MEMORY_ENTRIES must be a positive integer'
+      );
+    } finally {
+      if (previousDriver === undefined) delete process.env['JWT_REVOCATION_DRIVER'];
+      else process.env['JWT_REVOCATION_DRIVER'] = previousDriver;
+      if (previousLimit === undefined) delete process.env['MAX_MEMORY_ENTRIES'];
+      else process.env['MAX_MEMORY_ENTRIES'] = previousLimit;
     }
   });
 });

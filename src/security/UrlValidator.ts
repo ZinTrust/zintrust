@@ -11,18 +11,32 @@ export interface IUrlValidator {
 
 /**
  * Validate URL for SSRF protection
- * Ensures URL is either internal or matches allowed domains
+ * Requires an explicit host allowlist. DNS resolution and redirect policy belong
+ * to the HTTP transport; this synchronous validator does not pin resolved IPs.
  */
-const validate = (url: string, allowedDomains: string[] = ['localhost', '127.0.0.1']): void => {
+const validate = (url: string, allowedDomains: string[] = []): void => {
   try {
     const parsedUrl = new URL(url);
-    const hostname = parsedUrl.hostname;
+    const hostname = parsedUrl.hostname.toLowerCase().replace(/\.$/, '');
+    if (
+      !['http:', 'https:'].includes(parsedUrl.protocol) ||
+      parsedUrl.username !== '' ||
+      parsedUrl.password !== ''
+    ) {
+      throw ErrorFactory.createValidationError('Only HTTP(S) URLs without credentials are allowed');
+    }
 
-    // In a real microservices environment, we would check against a service registry
-    // For now, we allow localhost and any domain in the allowed list
-    const isAllowed = allowedDomains.some(
-      (domain) => hostname === domain || hostname.endsWith(`.${domain}`)
-    );
+    const isAllowed = allowedDomains.some((domain) => {
+      const normalized = domain.trim().toLowerCase().replace(/\.$/, '');
+      if (normalized === '' || normalized.includes('*')) return false;
+      return (
+        hostname === normalized ||
+        (normalized !== 'localhost' &&
+          !normalized.includes(':') &&
+          !/^[\d.]+$/.test(normalized) &&
+          hostname.endsWith(`.${normalized}`))
+      );
+    });
 
     if (!isAllowed) {
       throw ErrorFactory.createValidationError(

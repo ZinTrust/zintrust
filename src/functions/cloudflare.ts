@@ -259,8 +259,19 @@ type SocketHubInstance = {
 
 type SocketHubConstructor = new (state: unknown, env: unknown) => SocketHubInstance;
 
-// Hoisted to isolate scope: re-importing the same module per request is pure overhead.
-const appRoutesPromise = import('@routes/' + 'api.ts');
+// Loaded on the first fetch, after Workers bindings are on globalThis.env.
+// A top-level import would evaluate route modules before that injection.
+let appRoutesPromise: Promise<Record<string, unknown>> | undefined;
+
+const loadAppRoutes = async (): Promise<Record<string, unknown>> => {
+  appRoutesPromise ??= import('@routes/' + 'api.ts')
+    .then((module) => module as unknown as Record<string, unknown>)
+    .catch((error: unknown) => {
+      appRoutesPromise = undefined;
+      throw error;
+    });
+  return appRoutesPromise;
+};
 
 type SocketHubGlobal = typeof globalThis & {
   __zintrustSocketHubClass?: SocketHubConstructor;
@@ -282,7 +293,7 @@ export default {
         lastWorkersBindings = _env;
         Env.invalidateEnvCache();
       }
-      const AppRoutes = (await appRoutesPromise) as unknown as Record<string, unknown>;
+      const AppRoutes = await loadAppRoutes();
 
       if (AppRoutes !== undefined) {
         (globalThis as unknown as { __zintrustRoutes?: unknown }).__zintrustRoutes = AppRoutes;

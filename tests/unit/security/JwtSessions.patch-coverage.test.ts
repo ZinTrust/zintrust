@@ -189,7 +189,7 @@ describe('patch coverage: JwtSessions', () => {
     expect(await JwtSessions.logout(['Bearer t1'])).toBe('t1');
     expect(await JwtSessions.isActive('t1')).toBe(false);
 
-    // jti empty -> id falls back to full token string
+    // jti empty -> the token is keyed by a SHA-256 digest.
     await JwtSessions.register('no-jti');
     expect(await JwtSessions.isActive('no-jti')).toBe(true);
     await JwtSessions.logout('Bearer no-jti');
@@ -267,14 +267,13 @@ describe('patch coverage: JwtSessions', () => {
     const { JwtSessions } = await import('@/security/JwtSessions');
     JwtSessions._resetForTests();
 
-    // Sweeps are time-gated to once per minute, so expired entries are retained
-    // until the gate elapses.
+    // Explicit cleanup removes expired entries and their subject indexes.
     for (let i = 0; i < 200; i++) {
       // eslint-disable-next-line no-await-in-loop
       await JwtSessions.register(`expired:${i}`);
     }
 
-    // Advance past the cleanup gate and register an active token to trigger a sweep.
+    await JwtSessions.cleanupExpired();
     vi.setSystemTime(now + 61_000);
     await JwtSessions.register('active:1');
     expect(await JwtSessions.isActive('active:1')).toBe(true);
@@ -297,6 +296,80 @@ describe('patch coverage: JwtSessions', () => {
 
     // Should be small; allow some slack for internal map operations.
     expect(deleteCalls).toBeLessThan(50);
+  });
+
+  it('memory driver: caps entries without evicting an updated id and keeps subject indexes consistent', async () => {
+    vi.resetModules();
+    mockEnvModule();
+    mockWorkersModule();
+
+    vi.doMock('@config/logger', () => ({ Logger: { debug: vi.fn() } }));
+    vi.doMock('@security/JwtManager', () => ({
+      JwtManager: {
+        create: () => ({
+          decode: (token: string) => {
+            let sub = token.slice(0, 1);
+            if (token === 'a-moved') sub = 'u3';
+            if (token === 'a-reset') sub = 'u4';
+            return {
+              exp: Math.floor((Date.now() + (token === 'expired' ? -60_000 : 60_000)) / 1000),
+              jti: token.startsWith('a') ? 'a' : token,
+              sub,
+            };
+          },
+        }),
+      },
+    }));
+    vi.doMock('@config/security', () => ({ securityConfig: { jwt: { expiresIn: 60 } } }));
+
+    const previousLimit = process.env['MAX_MEMORY_ENTRIES'];
+    const env = makeEnv({ JWT_SESSION_DRIVER: 'memory' });
+    for (const [key, value] of Object.entries(env)) process.env[key] = value;
+    process.env['MAX_MEMORY_ENTRIES'] = '2';
+
+    try {
+      const { JwtSessions } = await import('@/security/JwtSessions');
+      JwtSessions._resetForTests();
+
+      await JwtSessions.register('a');
+      await JwtSessions.register('expired');
+      await JwtSessions.register('b');
+      expect(await JwtSessions.isActive('a')).toBe(true);
+      expect(await JwtSessions.isActive('expired')).toBe(false);
+      JwtSessions._resetForTests();
+
+      await JwtSessions.register('a');
+      await JwtSessions.register('b');
+      await JwtSessions.register('a-moved');
+      expect(await JwtSessions.isActive('a')).toBe(true);
+
+      await JwtSessions.register('c');
+      expect(await JwtSessions.isActive('a')).toBe(false);
+      expect(await JwtSessions.isActive('b')).toBe(true);
+      await JwtSessions.register('a-reset');
+      await JwtSessions.logoutAll('u3');
+      expect(await JwtSessions.isActive('a-reset')).toBe(true);
+      expect(await JwtSessions.isActive('c')).toBe(true);
+      await JwtSessions.logoutAll('u4');
+      expect(await JwtSessions.isActive('a-reset')).toBe(false);
+
+      vi.resetModules();
+      process.env['MAX_MEMORY_ENTRIES'] = '0';
+      const { JwtSessions: invalidLimitSessions } = await import('@/security/JwtSessions');
+      invalidLimitSessions._resetForTests();
+      await expect(invalidLimitSessions.register('x')).rejects.toThrow(
+        'MAX_MEMORY_ENTRIES must be a positive integer'
+      );
+
+      process.env['MAX_MEMORY_ENTRIES'] = '1invalid';
+      invalidLimitSessions._resetForTests();
+      await expect(invalidLimitSessions.register('x')).rejects.toThrow(
+        'MAX_MEMORY_ENTRIES must be a positive integer'
+      );
+    } finally {
+      if (previousLimit === undefined) delete process.env['MAX_MEMORY_ENTRIES'];
+      else process.env['MAX_MEMORY_ENTRIES'] = previousLimit;
+    }
   });
 
   it('memory driver: re-registering same id with blank sub removes it from sub index', async () => {
@@ -419,7 +492,7 @@ describe('patch coverage: JwtSessions', () => {
     mockWorkersModule();
 
     const deletes: any[] = [];
-    const inserts: any[] = [];
+    const upserts: any[] = [];
 
     const makeTable = () => {
       const state: { where: Array<[string, string, unknown]> } = { where: [] };
@@ -428,10 +501,9 @@ describe('patch coverage: JwtSessions', () => {
           state.where.push([a, b, c]);
           return api;
         },
-        update: vi.fn(async () => undefined),
         first: vi.fn(async () => null),
-        insert: vi.fn(async (payload: unknown) => {
-          inserts.push(payload);
+        upsert: vi.fn(async (payload: unknown, conflicts: string[]) => {
+          upserts.push({ payload, conflicts });
           return undefined;
         }),
         delete: vi.fn(async () => {
@@ -464,7 +536,10 @@ describe('patch coverage: JwtSessions', () => {
     vi.doMock('@security/JwtManager', () => ({
       JwtManager: {
         create: () => ({
-          decode: () => ({ exp: Math.floor((now + 10_000) / 1000), jti: 'db-jti', sub: 'db-sub' }),
+          decode: (token: string) =>
+            token === 'raw-secret'
+              ? { exp: Math.floor((now + 10_000) / 1000), sub: 'db-sub' }
+              : { exp: Math.floor((now + 10_000) / 1000), jti: 'db-jti', sub: 'db-sub' },
         }),
       },
     }));
@@ -483,9 +558,18 @@ describe('patch coverage: JwtSessions', () => {
     const { JwtSessions } = await import('@/security/JwtSessions');
     JwtSessions._resetForTests();
 
-    // Upsert path should attempt update, then first, then insert.
+    // Database activation is a single native upsert.
     await JwtSessions.register('any');
-    expect(inserts.length).toBe(1);
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0]).toMatchObject({
+      payload: { jti: 'db-jti', kind: 'active' },
+      conflicts: ['jti'],
+    });
+    await JwtSessions.register('raw-secret');
+    expect(upserts[1]?.payload).toMatchObject({
+      jti: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(upserts[1]?.payload['jti']).not.toBe('raw-secret');
 
     // For isActive, emulate row present then expired.
     vi.resetModules();
@@ -500,8 +584,7 @@ describe('patch coverage: JwtSessions', () => {
         .mockResolvedValueOnce({ expires_at_ms: String(now + 50_000) })
         .mockResolvedValueOnce({ expires_at_ms: String(now - 1) }),
       delete: vi.fn(async () => undefined),
-      update: vi.fn(async () => undefined),
-      insert: vi.fn(async () => undefined),
+      upsert: vi.fn(async () => undefined),
     };
 
     vi.doMock('@orm/Database', () => ({
@@ -537,14 +620,12 @@ describe('patch coverage: JwtSessions', () => {
     mockEnvModule();
     mockWorkersModule();
 
-    const inserts: Array<Record<string, unknown>> = [];
+    const upserts: Array<Record<string, unknown>> = [];
     const table: any = {
       where: vi.fn().mockReturnThis(),
-      update: vi.fn(async () => undefined),
-      first: vi.fn(async () => null),
-      insert: vi.fn(async (payload: Record<string, unknown>) => {
-        inserts.push(payload);
-        if (inserts.length === 1) {
+      upsert: vi.fn(async (payload: Record<string, unknown>) => {
+        upserts.push(payload);
+        if (upserts.length === 1) {
           throw new Error("Field 'id' doesn't have a default value");
         }
         return undefined;
@@ -602,8 +683,8 @@ describe('patch coverage: JwtSessions', () => {
     JwtSessions._resetForTests();
 
     await expect(JwtSessions.register('uuid-token')).resolves.toBeUndefined();
-    expect(inserts).toHaveLength(2);
-    expect(inserts[1]).toMatchObject({
+    expect(upserts).toHaveLength(2);
+    expect(upserts[1]).toMatchObject({
       id: 'jwt-session-uuid',
       jti: 'db-jti-uuid',
       sub: 'db-sub-uuid',

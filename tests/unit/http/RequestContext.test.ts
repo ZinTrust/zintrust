@@ -1,5 +1,18 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@config/logger', () => ({
+  Logger: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    fatal: vi.fn(),
+    scope: vi.fn(),
+  },
+}));
+
 import { RequestContext } from '@/http/RequestContext';
-import { describe, expect, it } from 'vitest';
+import { Logger } from '@config/logger';
 
 const makeReq = (headers: Record<string, string | undefined> = {}) =>
   ({
@@ -65,6 +78,7 @@ describe('RequestContext', () => {
   });
 
   it('run/current provide async storage behavior', async () => {
+    vi.mocked(Logger.warn).mockClear();
     const ctx = { requestId: 'run-1', startTime: Date.now(), method: 'GET', path: '/' } as any;
     const result = await RequestContext.run(ctx, async () => {
       const cur = await RequestContext.current();
@@ -73,5 +87,6 @@ describe('RequestContext', () => {
     });
 
     expect(result).toBe('ok');
+    expect(Logger.warn).not.toHaveBeenCalled();
   });
 });

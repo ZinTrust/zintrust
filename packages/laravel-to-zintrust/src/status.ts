@@ -28,7 +28,7 @@ const candidatePaths = (item: ManifestItem): string[] => {
 };
 
 const isGenerated = (item: ManifestItem, targetPath: string): boolean =>
-  candidatePaths(item).some((relative) => {
+  candidatePaths(item).every((relative) => {
     try {
       return existsSync(safeTargetPath(targetPath, relative));
     } catch {
@@ -55,7 +55,12 @@ export const migrationStatus = (manifest: Manifest, targetPath: string): Migrati
   return {
     total,
     generated,
-    remaining: createMigrationPlan(manifest).filter((id) => !generatedIds.has(id)),
+    remaining: [
+      ...new Set([
+        ...createMigrationPlan(manifest),
+        ...manifest.items.map((item) => item.id),
+      ]),
+    ].filter((id) => !generatedIds.has(id)),
     byKind,
     coveragePercent,
     coverageGate: coveragePercent >= 80,

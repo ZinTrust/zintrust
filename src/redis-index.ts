@@ -18,6 +18,7 @@ export {
 export type { RedisConfig } from '@config/type';
 export { createRedisConnection } from '@config/workers';
 export type { RedisTransportOptions } from '@tools/redis/RedisTransport';
+export { RATE_LIMIT_CONSUME_SCRIPT, parseRateLimitState } from '@cache/RateLimitStore';
 
 // Redis transport and Zedgi integration
 export {

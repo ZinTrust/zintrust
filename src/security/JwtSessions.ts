@@ -10,6 +10,8 @@ import { useDatabase } from '@orm/Database';
 import type { DatabaseConfig } from '@orm/DatabaseAdapter';
 import { registerDatabasesFromRuntimeConfig } from '@orm/DatabaseRuntimeRegistration';
 import {
+  hashAuthStoreToken,
+  resolveAuthStoreMemoryLimit,
   shouldRetryAuthStoreInsertWithGeneratedId,
   withGeneratedAuthStoreId,
 } from '@security/AuthStoreIds';
@@ -30,6 +32,7 @@ type JwtSessionsStore = {
   isActive: (id: string) => Promise<boolean>;
   deleteById: (id: string) => Promise<void>;
   deleteAllForSub: (sub: string) => Promise<void>;
+  cleanupExpired?: () => Promise<void>;
 };
 
 const DEFAULTS = {
@@ -44,9 +47,6 @@ const DEFAULTS = {
 } as const;
 
 const defaultTtlMs = Math.max(securityConfig.jwt.expiresIn * 1000, 60_000);
-
-/** Full in-memory sweeps are expensive on the auth hot path; cap them to 1/min. */
-const CLEANUP_INTERVAL_MS = 60_000;
 
 const normalizeDriverName = (raw: unknown): JwtSessionsDriverName => {
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
@@ -75,7 +75,7 @@ const getBearerToken = (authorizationHeader: AuthorizationHeader): string | null
   return token;
 };
 
-const resolveKey = (token: string): SessionKey => {
+const resolveKey = async (token: string): Promise<SessionKey> => {
   let decoded: Record<string, unknown> = {};
 
   try {
@@ -94,17 +94,19 @@ const resolveKey = (token: string): SessionKey => {
   const sub = typeof decoded['sub'] === 'string' ? decoded['sub'].trim() : '';
 
   return {
-    id: jti === '' ? token : jti,
+    id: jti === '' ? await hashAuthStoreToken(token) : jti,
     expiresAtMs,
     sub: sub === '' ? undefined : sub,
   };
 };
 
-const createMemoryStore = (): JwtSessionsStore => {
-  const active = new Map<string, number>();
-  const subIndex = new Map<string, Set<string>>();
-  const idToSub = new Map<string, string>();
-
+const createSessionIndexes = (
+  subIndex: Map<string, Set<string>>,
+  idToSub: Map<string, string>
+): {
+  indexDelete: (id: string) => void;
+  indexAdd: (sub: string | undefined, id: string) => void;
+} => {
   const indexDelete = (id: string): void => {
     const sub = idToSub.get(id);
     if (sub === undefined) return;
@@ -140,13 +142,18 @@ const createMemoryStore = (): JwtSessionsStore => {
     idToSub.set(id, key);
   };
 
-  let nextCleanupAt = 0;
+  return { indexDelete, indexAdd };
+};
+
+const createMemoryStore = (): JwtSessionsStore => {
+  const active = new Map<string, number>();
+  const subIndex = new Map<string, Set<string>>();
+  const idToSub = new Map<string, string>();
+  const maxEntries = resolveAuthStoreMemoryLimit();
+  const { indexDelete, indexAdd } = createSessionIndexes(subIndex, idToSub);
 
   const cleanupExpired = (): void => {
     const now = Date.now();
-    if (now < nextCleanupAt) return;
-    nextCleanupAt = now + CLEANUP_INTERVAL_MS;
-
     for (const [id, expiresAtMs] of active.entries()) {
       if (expiresAtMs <= now) {
         active.delete(id);
@@ -157,13 +164,21 @@ const createMemoryStore = (): JwtSessionsStore => {
 
   return {
     async upsertActive(key: SessionKey): Promise<void> {
-      cleanupExpired();
+      if (!active.has(key.id) && active.size >= maxEntries) {
+        cleanupExpired();
+        if (active.size >= maxEntries) {
+          const oldest = active.keys().next();
+          if (oldest.done !== true) {
+            active.delete(oldest.value);
+            indexDelete(oldest.value);
+          }
+        }
+      }
       active.set(key.id, key.expiresAtMs);
       indexAdd(key.sub, key.id);
       await Promise.resolve();
     },
     async isActive(id: string): Promise<boolean> {
-      cleanupExpired();
       const expiresAtMs = active.get(id);
       if (expiresAtMs === undefined) return false;
       if (expiresAtMs <= Date.now()) {
@@ -190,6 +205,10 @@ const createMemoryStore = (): JwtSessionsStore => {
       subIndex.delete(key);
       await Promise.resolve();
     },
+    async cleanupExpired(): Promise<void> {
+      cleanupExpired();
+      await Promise.resolve();
+    },
   };
 };
 
@@ -201,22 +220,6 @@ const createActiveSessionRecord = (key: SessionKey): Record<string, unknown> => 
     expires_at_ms: key.expiresAtMs,
     kind: 'active',
   };
-};
-
-const insertActiveSessionRecord = async (
-  db: ReturnType<typeof useDatabase>,
-  table: string,
-  record: Record<string, unknown>
-): Promise<void> => {
-  try {
-    await db.table(table).insert(record);
-  } catch (error) {
-    if (!shouldRetryAuthStoreInsertWithGeneratedId(error)) {
-      throw error;
-    }
-
-    await db.table(table).insert(withGeneratedAuthStoreId(record));
-  }
 };
 
 const logWarnBestEffort = (message: string, meta: Record<string, unknown>): void => {
@@ -254,7 +257,9 @@ type DatabaseConnectionResolver = () => Promise<ReturnType<typeof useDatabase>>;
  * Register lazily on first use, but never clobber a connection that an
  * explicit caller (or the boot sequence) already registered.
  */
-const createDatabaseConnectionResolver = (params: DatabaseStoreParams): DatabaseConnectionResolver => {
+const createDatabaseConnectionResolver = (
+  params: DatabaseStoreParams
+): DatabaseConnectionResolver => {
   let registrationAttempted = false;
 
   const ensureRuntimeRegistration = async (): Promise<void> => {
@@ -303,20 +308,6 @@ const createDatabaseConnectionResolver = (params: DatabaseStoreParams): Database
 
 const createDatabaseStore = (params: DatabaseStoreParams): JwtSessionsStore => {
   const resolveDb = createDatabaseConnectionResolver(params);
-  let checkCount = 0;
-
-  const maybeCleanup = async (): Promise<void> => {
-    checkCount += 1;
-    if (checkCount % 250 !== 0) return;
-    try {
-      const db = await resolveDb();
-      await db.table(params.table).where('expires_at_ms', '<=', Date.now()).delete();
-    } catch (error) {
-      Logger.debug('JwtSessions database cleanup failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  };
 
   return {
     async upsertActive(key: SessionKey): Promise<void> {
@@ -324,14 +315,15 @@ const createDatabaseStore = (params: DatabaseStoreParams): JwtSessionsStore => {
       const record = createActiveSessionRecord(key);
 
       try {
-        await db.table(params.table).where('jti', '=', key.id).update(record);
-        const existing = await db.table(params.table).where('jti', '=', key.id).first();
-        if (existing === null) {
-          await insertActiveSessionRecord(db, params.table, record);
+        try {
+          await db.table(params.table).upsert(record, ['jti']);
+        } catch (error) {
+          if (!shouldRetryAuthStoreInsertWithGeneratedId(error)) throw error;
+          await db.table(params.table).upsert(withGeneratedAuthStoreId(record), ['jti']);
         }
       } catch (error) {
-        throw ErrorFactory.createConfigError(
-          `JWT sessions database table '${params.table}' is missing required columns (run migrations)`,
+        throw ErrorFactory.createDatabaseError(
+          `JWT sessions database write failed for table '${params.table}'`,
           {
             table: params.table,
             error: error instanceof Error ? error.message : String(error),
@@ -341,7 +333,6 @@ const createDatabaseStore = (params: DatabaseStoreParams): JwtSessionsStore => {
     },
 
     async isActive(id: string): Promise<boolean> {
-      await maybeCleanup();
       const db = await resolveDb();
 
       try {
@@ -380,6 +371,11 @@ const createDatabaseStore = (params: DatabaseStoreParams): JwtSessionsStore => {
     async deleteAllForSub(sub: string): Promise<void> {
       const db = await resolveDb();
       await db.table(params.table).where('sub', '=', sub).where('kind', '=', 'active').delete();
+    },
+
+    async cleanupExpired(): Promise<void> {
+      const db = await resolveDb();
+      await db.table(params.table).where('expires_at_ms', '<=', Date.now()).delete();
     },
   };
 };
@@ -763,6 +759,7 @@ export type JwtSessionsApi = {
   isActive: (token: string) => Promise<boolean>;
   logout: (header: AuthorizationHeader) => Promise<string | null>;
   logoutAll: (sub: string) => Promise<void>;
+  cleanupExpired: () => Promise<void>;
   getDriver: () => JwtSessionsDriverName;
 };
 
@@ -772,13 +769,13 @@ const createJwtSessionsApi = (resolveSessionStore: () => ResolvedStore): JwtSess
   Object.freeze({
     async register(token: string): Promise<void> {
       const { store } = resolveSessionStore();
-      await store.upsertActive(resolveKey(token));
+      await store.upsertActive(await resolveKey(token));
     },
 
     async isActive(token: string): Promise<boolean> {
       try {
         const { store } = resolveSessionStore();
-        const key = resolveKey(token);
+        const key = await resolveKey(token);
         return await store.isActive(key.id);
       } catch (error) {
         // Fail closed: an auth-store error must deny the session instead of
@@ -795,7 +792,7 @@ const createJwtSessionsApi = (resolveSessionStore: () => ResolvedStore): JwtSess
       if (token === null) return null;
 
       const { store } = resolveSessionStore();
-      const key = resolveKey(token);
+      const key = await resolveKey(token);
       await store.deleteById(key.id);
       return token;
     },
@@ -806,6 +803,11 @@ const createJwtSessionsApi = (resolveSessionStore: () => ResolvedStore): JwtSess
 
       const { store } = resolveSessionStore();
       await store.deleteAllForSub(normalized);
+    },
+
+    async cleanupExpired(): Promise<void> {
+      const { store } = resolveSessionStore();
+      await store.cleanupExpired?.();
     },
 
     getDriver(): JwtSessionsDriverName {

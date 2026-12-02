@@ -1,3 +1,4 @@
+import { Env } from '@config/env';
 import { ErrorFactory } from '@exceptions/ZintrustError';
 import { isArray, isNonEmptyString, isObject } from '@helper/index';
 import { detectRuntimePlatform, RuntimeServices } from '@runtime/RuntimeServices';
@@ -102,12 +103,15 @@ type JwtTokenParts = Readonly<{
   encodedSignature: string;
 }>;
 
+type JwksFetchResult = { jwks: JwtVerifierJwksDocument; cacheHit: boolean } | JwtVerifierFailure;
+
 type CachedJwks = Readonly<{
   expiresAtMs: number;
-  jwks: JwtVerifierJwksDocument;
+  result: Promise<JwksFetchResult>;
 }>;
 
 const jwksCache = new Map<string, CachedJwks>();
+let activeJwksFetches = 0;
 
 /** Bound the cache so varying caller-supplied keys cannot grow it forever. */
 const JWKS_CACHE_MAX_ENTRIES = 64;
@@ -120,9 +124,9 @@ const JWKS_MAX_KEYS_PER_DOCUMENT = 64;
  */
 const evictOldestJwksEntry = (): void => {
   while (jwksCache.size > JWKS_CACHE_MAX_ENTRIES) {
-    const oldest = jwksCache.keys().next();
-    if (oldest.done === true) break;
-    jwksCache.delete(oldest.value);
+    const oldest = [...jwksCache].find(([, entry]) => Number.isFinite(entry.expiresAtMs));
+    if (oldest === undefined) break;
+    jwksCache.delete(oldest[0]);
   }
 };
 
@@ -367,29 +371,17 @@ const verifyRs256Signature = async (params: {
   }
 };
 
-const fetchJwks = async (
-  input: JwtVerifierWithJwksInput
-): Promise<{ jwks: JwtVerifierJwksDocument; cacheHit: boolean } | JwtVerifierFailure> => {
-  const cacheKey = (input.cacheKey ?? input.jwksUrl).trim();
-  const nowMs = input.nowMs ?? Date.now();
-  const cached = jwksCache.get(cacheKey);
-  if (cached !== undefined) {
-    if (cached.expiresAtMs > nowMs) {
-      // Refresh insertion order for LRU-ish eviction.
-      jwksCache.delete(cacheKey);
-      jwksCache.set(cacheKey, cached);
-      return { jwks: cached.jwks, cacheHit: true };
-    }
-    // Drop expired entries on access instead of retaining them indefinitely.
-    jwksCache.delete(cacheKey);
-  }
-
+const requestJwks = async (
+  input: JwtVerifierWithJwksInput,
+  signal: AbortSignal
+): Promise<JwksFetchResult> => {
   const fetcher = input.fetcher ?? getRuntime().fetch;
   let response: Response;
 
   try {
     response = await fetcher(input.jwksUrl, {
       headers: { accept: 'application/json' },
+      signal,
     });
   } catch (error) {
     return toFailure('jwks_fetch_failed', 'Failed to fetch JWKS document', {
@@ -421,22 +413,74 @@ const fetchJwks = async (
     });
   }
 
-  const jwks: JwtVerifierJwksDocument = {
-    keys: body['keys']
-      .filter((item): item is JwtVerifierJwk => isObject(item))
-      .slice(0, JWKS_MAX_KEYS_PER_DOCUMENT),
+  return {
+    jwks: {
+      keys: body['keys']
+        .filter((item): item is JwtVerifierJwk => isObject(item))
+        .slice(0, JWKS_MAX_KEYS_PER_DOCUMENT),
+    },
+    cacheHit: false,
   };
+};
 
+const fetchJwks = async (input: JwtVerifierWithJwksInput): Promise<JwksFetchResult> => {
+  const timeoutMs = Env.getInt('JWKS_FETCH_TIMEOUT_MS', 5000);
+  const configuredTimeout = Number(Env.get('JWKS_FETCH_TIMEOUT_MS', '5000'));
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || configuredTimeout !== timeoutMs) {
+    throw ErrorFactory.createConfigError('JWKS_FETCH_TIMEOUT_MS must be a positive integer');
+  }
+  const cacheKey = (input.cacheKey ?? input.jwksUrl).trim();
+  const nowMs = input.nowMs ?? Date.now();
+  const startedAtMs = Date.now();
+  const cached = jwksCache.get(cacheKey);
+  if (cached !== undefined) {
+    if (cached.expiresAtMs > nowMs) {
+      // Refresh insertion order for LRU-ish eviction.
+      jwksCache.delete(cacheKey);
+      jwksCache.set(cacheKey, cached);
+      const result = await cached.result;
+      return isFailure(result) ? result : { ...result, cacheHit: true };
+    }
+    // Drop expired entries on access instead of retaining them indefinitely.
+    jwksCache.delete(cacheKey);
+  }
+
+  if (activeJwksFetches >= JWKS_CACHE_MAX_ENTRIES) {
+    return toFailure('jwks_fetch_failed', 'Too many concurrent JWKS requests');
+  }
+  const controller = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  activeJwksFetches++;
+  const deadline = new Promise<JwtVerifierFailure>((resolve) => {
+    timeout = globalThis.setTimeout(() => {
+      resolve(toFailure('jwks_fetch_failed', 'JWKS request timed out'));
+      controller.abort();
+    }, timeoutMs);
+  });
+  const resultPromise = Promise.race([requestJwks(input, controller.signal), deadline]);
+  const pending: CachedJwks = { expiresAtMs: Number.POSITIVE_INFINITY, result: resultPromise };
+  jwksCache.set(cacheKey, pending);
+  evictOldestJwksEntry();
+  let result: JwksFetchResult;
+  try {
+    result = await resultPromise;
+  } finally {
+    clearTimeout(timeout);
+    activeJwksFetches--;
+  }
   const cacheTtlSeconds =
     typeof input.cacheTtlSeconds === 'number' && Number.isFinite(input.cacheTtlSeconds)
       ? input.cacheTtlSeconds
       : 3600;
   const ttlMs = Math.max(1, cacheTtlSeconds) * 1000;
   // refresh insertion order, then enforce the hard entry cap.
-  jwksCache.delete(cacheKey);
-  jwksCache.set(cacheKey, { jwks, expiresAtMs: nowMs + ttlMs });
-  evictOldestJwksEntry();
-  return { jwks, cacheHit: false };
+  if (jwksCache.get(cacheKey) === pending) {
+    jwksCache.set(cacheKey, {
+      result: Promise.resolve(result),
+      expiresAtMs: nowMs + (Date.now() - startedAtMs) + (isFailure(result) ? 1000 : ttlMs),
+    });
+  }
+  return result;
 };
 
 const resolveJwkFromJwks = (

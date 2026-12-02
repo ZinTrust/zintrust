@@ -5,6 +5,7 @@
 
 import { appConfig } from '@config/app';
 import { HTTP_HEADERS } from '@config/constants';
+import { Env } from '@config/env';
 import { Logger } from '@config/logger';
 import { ServiceContainer, type IServiceContainer } from '@container/ServiceContainer';
 import { ErrorRouting } from '@core-routes/error';
@@ -31,6 +32,9 @@ export interface IServer {
  */
 const setSecurityHeaders = (res: http.ServerResponse): void => {
   res.setHeader(HTTP_HEADERS.X_POWERED_BY, 'ZinTrust');
+  // Same switch as SecurityMiddleware. Leaving these set would ignore
+  // HELMET_ENABLED=false on the Node server after middleware skips them.
+  if (Env.getBool('HELMET_ENABLED', true) === false) return;
   res.setHeader(HTTP_HEADERS.X_CONTENT_TYPE_OPTIONS, 'nosniff');
   res.setHeader(HTTP_HEADERS.X_FRAME_OPTIONS, 'SAMEORIGIN');
   res.setHeader(HTTP_HEADERS.REFERRER_POLICY, 'no-referrer');

@@ -12,6 +12,7 @@ import {
   generateRoutesAndControllers,
   generateSchedules,
 } from '../src/generate/index.js';
+import { zinUri } from '../src/uri.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = path.join(here, 'fixtures', 'laravel-6');
@@ -46,14 +47,14 @@ afterEach(() => {
 describe('M2 generator', () => {
   it('creates an ordered plan without writing', () => {
     const plan = createMigrationPlan(analyzeProject(fixture));
-    expect(plan.indexOf('model:User')).toBeLessThan(plan.indexOf('migration:users:database/migrations/2019_01_01_000000_create_tables.php:11'));
-    expect(plan.indexOf('model:User')).toBeLessThan(plan.indexOf('route:GET:/users:routes/api.php:5'));
+    expect(plan.indexOf('model:app/User.php:User')).toBeLessThan(plan.indexOf('migration:users:database/migrations/2019_01_01_000000_create_tables.php:11'));
+    expect(plan.indexOf('model:app/User.php:User')).toBeLessThan(plan.indexOf('route:GET:/users:routes/api.php:5'));
   });
 
   it('generates a model with review markers and no classes', () => {
     const root = makeTarget();
     const manifest = analyzeProject(fixture);
-    const result = generateModel(manifest, 'model:User', root, false);
+    const result = generateModel(manifest, 'model:app/User.php:User', root, false);
     expect(result.written).toContain('app/Models/User.ts');
     const content = readFileSync(path.join(root, 'app/Models/User.ts'), 'utf8');
     expect(content).toContain('NEEDS REVIEW');
@@ -63,8 +64,8 @@ describe('M2 generator', () => {
     expect(content).not.toMatch(/\{\s*,|;\s*,/);
     expect(content).not.toContain('class ');
     expect(content).not.toContain('console.');
-    expect(generateModel(manifest, 'model:User', root, false).skipped).toHaveLength(1);
-    expect(generateModel(manifest, 'model:User', root, true).written).toContain('app/Models/User.ts');
+    expect(generateModel(manifest, 'model:app/User.php:User', root, false).skipped).toHaveLength(1);
+    expect(generateModel(manifest, 'model:app/User.php:User', root, true).written).toContain('app/Models/User.ts');
   });
 
   it('generates a migration using the public database exports', () => {
@@ -76,6 +77,7 @@ describe('M2 generator', () => {
     const content = readFileSync(path.join(root, result.written[0] ?? ''), 'utf8');
     expect(content).toContain("from '@zintrust/core/database'");
     expect(content).toContain("await schema.create('users'");
+    expect(content).toContain("table.string('email').unique()");
     expect(content).toContain('NEEDS REVIEW');
   });
 
@@ -89,6 +91,7 @@ describe('M2 generator', () => {
     const routes = readFileSync(path.join(root, 'routes/laravel.ts'), 'utf8');
     expect(routes).toContain('registerLaravelRoutes');
     expect(routes).toContain("Router.get<MiddlewareKey>(router, '/users'");
+    expect(routes).toContain("'/users/:id'");
     const api = readFileSync(path.join(root, 'routes/api.ts'), 'utf8');
     expect(api).toContain("from './laravel'");
     expect(api).toContain('registerLaravelRoutes(router)');
@@ -109,14 +112,20 @@ describe('M2 generator', () => {
     }
   });
 
+  it('converts optional Laravel parameters without a polynomial expression', () => {
+    expect(zinUri('/users/{id?}')).toBe('/users/:id');
+    const attack = `{{${'{{>'.repeat(2000)}`;
+    expect(zinUri(attack)).toBe(attack);
+  });
+
   it('rejects targets that are not zin apps', () => {
     const notAnApp = mkdtempSync(path.join(tmpdir(), 'l2z-notapp-'));
     targets.push(notAnApp);
-    expect(() => generateModel(analyzeProject(fixture), 'model:User', notAnApp, false)).toThrow(/zin app/);
+    expect(() => generateModel(analyzeProject(fixture), 'model:app/User.php:User', notAnApp, false)).toThrow(/zin app/);
   });
 
   it('does not generate into a source fixture', () => {
-    expect(() => generateModel(analyzeProject(fixture), 'model:User', fixture, false)).toThrow(/zin app/);
+    expect(() => generateModel(analyzeProject(fixture), 'model:app/User.php:User', fixture, false)).toThrow(/zin app/);
     expect(existsSync(path.join(fixture, 'app/Models/User.ts'))).toBe(false);
   });
 });

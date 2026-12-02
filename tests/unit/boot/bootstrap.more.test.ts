@@ -28,7 +28,8 @@ type BootstrapImportCase =
   | 'sigusr2-shutdown'
   | 'start-schedules-node'
   | 'start-schedules-no-add'
-  | 'start-throws';
+  | 'start-throws'
+  | 'defer-project-plugins-before-boot';
 
 const bootstrapImports: Record<
   BootstrapImportCase,
@@ -50,6 +51,8 @@ const bootstrapImports: Record<
   'start-schedules-node': () => import('../../../src/boot/bootstrap?case=start-schedules-node'),
   'start-schedules-no-add': () => import('../../../src/boot/bootstrap?case=start-schedules-no-add'),
   'start-throws': () => import('../../../src/boot/bootstrap?case=start-throws'),
+  'defer-project-plugins-before-boot': () =>
+    import('../../../src/boot/bootstrap?case=defer-project-plugins-before-boot'),
 };
 
 const importBootstrap = async (label: BootstrapImportCase): Promise<void> => {
@@ -81,6 +84,7 @@ afterEach(() => {
   process.removeAllListeners('SIGUSR2');
   delete process.env['SHUTDOWN_TIMEOUT'];
   delete process.env['SCHEDULES_ENABLED'];
+  delete process.env['ZINTRUST_DEFER_PLUGIN_AUTO_IMPORTS'];
 });
 
 describe('Bootstrap additional branches', () => {
@@ -267,6 +271,71 @@ describe('Bootstrap additional branches', () => {
     await importBootstrap('skip-project-plugin-worker');
 
     expect(projectImportsSpy).not.toHaveBeenCalled();
+  });
+
+  it('finishes deferred project plugin registration before boot', async () => {
+    vi.resetModules();
+    process.env['ZINTRUST_DEFER_PLUGIN_AUTO_IMPORTS'] = 'true';
+
+    let releasePlugins: () => void = () => {};
+    const pluginsGate = new Promise<void>((resolve) => {
+      releasePlugins = resolve;
+    });
+    let runtimeStarted = false;
+    let booted = false;
+    const projectImportsSpy = vi.fn(async () => {
+      await pluginsGate;
+      return { ok: true as const, loadedPath: 'src/zintrust.plugins.ts' };
+    });
+
+    vi.doMock('@config/logger', () => ({
+      Logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    }));
+    vi.doMock('@config/app', () => ({
+      appConfig: {
+        cloudflareWorker: false,
+        dockerWorker: false,
+        worker: false,
+        detectRuntime: () => 'nodejs',
+      },
+    }));
+    vi.doMock('@runtime/PluginAutoImports', () => ({
+      PluginAutoImports: {
+        tryImportRuntimeAutoImports: vi.fn(async () => ({ ok: true as const, loadedPath: 'base' })),
+        tryImportProjectAutoImports: projectImportsSpy,
+      },
+    }));
+    vi.doMock('@runtime/ProjectRuntime', () => ({
+      ProjectRuntime: {
+        tryLoadNodeRuntime: async () => {
+          runtimeStarted = true;
+        },
+      },
+    }));
+    vi.doMock('@boot/Application', () => ({
+      Application: {
+        create: () => ({
+          boot: async () => {
+            booted = true;
+          },
+          shutdown: async () => {},
+          getContainer: () => ({ get: () => ({}) }),
+        }),
+      },
+    }));
+    vi.doMock('@boot/Server', () => ({
+      Server: { create: () => ({ listen: async () => {}, close: async () => {} }) },
+    }));
+
+    const pending = importBootstrap('defer-project-plugins-before-boot');
+    await vi.waitFor(() => {
+      expect(projectImportsSpy).toHaveBeenCalledTimes(1);
+      expect(runtimeStarted).toBe(true);
+    });
+    expect(booted).toBe(false);
+    releasePlugins();
+    await pending;
+    expect(booted).toBe(true);
   });
 
   it('loads official plugin auto-imports during normal node bootstrap', async () => {

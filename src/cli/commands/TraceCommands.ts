@@ -11,6 +11,7 @@ import {
 } from '@cli/utils/DatabaseCliUtils';
 import { readEnvString } from '@common/ExternalServiceUtils';
 import { databaseConfig } from '@config/database';
+import { Env } from '@config/env';
 import { Logger } from '@config/logger';
 import type { DatabaseConnectionConfig } from '@config/type';
 import { ErrorFactory } from '@exceptions/ZintrustError';
@@ -584,8 +585,7 @@ const runMigrationsForConnection = async (
     );
   }
 
-  const previousD1RemoteMode =
-    typeof process === 'undefined' ? undefined : process.env['D1_REMOTE_MODE'];
+  const previousD1RemoteMode = Env.getOptional('D1_REMOTE_MODE');
   if (conn.driver === 'd1' || conn.driver === 'd1-remote') {
     if (
       options['status'] === true ||
@@ -642,11 +642,8 @@ const runMigrationsForConnection = async (
     await runMigrationActions(migrator, options, cmd, conn.driver);
   } finally {
     if (typeof process !== 'undefined') {
-      if (previousD1RemoteMode === undefined) {
-        delete process.env['D1_REMOTE_MODE'];
-      } else {
-        process.env['D1_REMOTE_MODE'] = previousD1RemoteMode;
-      }
+      if (previousD1RemoteMode === undefined) Env.unset('D1_REMOTE_MODE');
+      else Env.set('D1_REMOTE_MODE', previousD1RemoteMode);
     }
 
     await db.disconnect();

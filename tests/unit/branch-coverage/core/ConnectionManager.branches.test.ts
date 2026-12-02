@@ -110,7 +110,8 @@ describe('ConnectionManager uncovered branches', () => {
   });
 
   it('creates a new connection when the existing entry is not an adapter or not connected', async () => {
-    const invalid = () => makeAdapter({ ping: undefined, disconnect: undefined, isConnected: undefined });
+    const invalid = () =>
+      makeAdapter({ ping: undefined, disconnect: undefined, isConnected: undefined });
     state.adapter = invalid();
     state.factory.mockImplementation(invalid);
     const { ConnectionManager } = await loadManager();
@@ -126,6 +127,7 @@ describe('ConnectionManager uncovered branches', () => {
   });
 
   it('logs failed health checks and reuses idle connections', async () => {
+    vi.useFakeTimers();
     state.adapter = makeAdapter({
       ping: vi.fn(async () => {
         throw new Error('ping failed');
@@ -136,6 +138,7 @@ describe('ConnectionManager uncovered branches', () => {
 
     await manager.getConnection('a');
     await manager.getConnection('b');
+    await vi.advanceTimersByTimeAsync(30_001);
     await manager.getConnection('a');
     expect(state.logger.warn).toHaveBeenCalledWith(
       'Connection health check failed',

@@ -30,7 +30,8 @@ export const NonceReplay = Object.freeze({
    *
    * DEV-ONLY / best-effort: state is per-process and in-memory, so it cannot
    * stop replays across instances or isolates. For production, supply a
-   * verifier backed by an atomic store (Redis `SET NX PX` / KV / Durable Object).
+   * verifier backed by an atomic store (Redis `SET NX PX` / Durable Object).
+   * Workers KV alone is eventually consistent and is not an atomic replay guard.
    */
   createMemoryVerifier(options: MemoryNonceReplayOptions = {}): NonceReplayVerifier {
     const maxEntries = Math.max(1, options.maxEntries ?? DEFAULTS.maxEntries);

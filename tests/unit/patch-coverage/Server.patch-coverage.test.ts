@@ -80,8 +80,32 @@ describe('patch coverage: Server', () => {
     await savedHandler(null, res);
 
     expect(headers['x-powered-by']).toBe('ZinTrust');
+    expect(headers['x-content-type-options']).toBe('nosniff');
+    expect(headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(headers['referrer-policy']).toBe('no-referrer');
     const mod = await import('@core-routes/error');
     expect(mod.ErrorRouting.handleInternalServerErrorRaw).toHaveBeenCalled();
+  });
+
+  it('omits helmet headers when HELMET_ENABLED=false', async () => {
+    process.env['HELMET_ENABLED'] = 'false';
+    try {
+      const app = { getRouter: () => ({}), getContainer: () => ({}) } as any;
+      Server.create(app, 0, '127.0.0.1', null);
+      const headers: Record<string, string> = {};
+      const res = {
+        setHeader: (key: string, value: string) => {
+          headers[key] = value;
+        },
+      } as any;
+      await savedHandler({ method: 'GET', url: '/', headers: {} }, res);
+      expect(headers['x-powered-by']).toBe('ZinTrust');
+      expect(headers['x-content-type-options']).toBeUndefined();
+      expect(headers['x-frame-options']).toBeUndefined();
+      expect(headers['referrer-policy']).toBeUndefined();
+    } finally {
+      delete process.env['HELMET_ENABLED'];
+    }
   });
 
   it('delegates to Kernel.handleRequest on normal requests', async () => {

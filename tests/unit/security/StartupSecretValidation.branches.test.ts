@@ -122,7 +122,7 @@ describe('StartupSecretValidation (branches)', () => {
     expect(result.errors.some((e) => e.key === 'APP_PREVIOUS_KEYS')).toBe(true);
   });
 
-  it('jwt validation tolerates missing JWT_SECRET when APP_KEY is present, and catches secret getter errors', async () => {
+  it('requires a resolved JWT secret even when APP_KEY is present, and catches getter errors', async () => {
     const { StartupSecretValidation } = await import('@security/StartupSecretValidation');
 
     state.jwtEnabled = true;
@@ -130,7 +130,7 @@ describe('StartupSecretValidation (branches)', () => {
     state.appKey = Buffer.alloc(32).toString('base64');
     state.cipher = 'aes-256-cbc';
     let result = StartupSecretValidation.validate();
-    expect(result.errors.some((e) => e.key === 'JWT_SECRET')).toBe(false);
+    expect(result.errors.some((e) => e.key === 'JWT_SECRET')).toBe(true);
 
     state.jwtSecretThrows = true;
     result = StartupSecretValidation.validate();

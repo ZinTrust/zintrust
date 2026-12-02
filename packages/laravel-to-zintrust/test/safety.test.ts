@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeProject, generateModel, redactSecrets, saveManifest } from '../src/index.js';
-import { safeTargetPath } from '../src/generate/target.js';
+import { safeTargetPath, writeGenerated } from '../src/generate/target.js';
 import { scanPhpFiles } from '../src/scan.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +40,19 @@ describe('M3 source sandboxing', () => {
     const result = scanPhpFiles(repo);
     expect(result.files.map((file) => file.rel)).toEqual(['app/User.php']);
     expect(result.warnings.some((warning) => warning.includes('Huge.php'))).toBe(true);
+  });
+
+  it('keeps default exclusions when the caller adds one more', () => {
+    const repo = temp('l2z-repo-');
+    mkdirSync(path.join(repo, 'app'));
+    mkdirSync(path.join(repo, 'vendor'));
+    mkdirSync(path.join(repo, 'secret'));
+    writeFileSync(path.join(repo, 'app', 'User.php'), '<?php class User {}');
+    writeFileSync(path.join(repo, 'vendor', 'Ignored.php'), '<?php class Ignored {}');
+    writeFileSync(path.join(repo, 'secret', 'Hidden.php'), '<?php class Hidden {}');
+
+    const result = scanPhpFiles(repo, ['**/*.php'], ['**/secret/**']);
+    expect(result.files.map((file) => file.rel)).toEqual(['app/User.php']);
   });
 });
 
@@ -95,9 +108,24 @@ describe('M3 secret redaction and target confinement', () => {
     const poisoned = {
       ...manifest,
       items: manifest.items.map((item) =>
-        item.id === 'model:User' ? { ...item, target: { ...item.target, path: '../escape.ts' } } : item
+        item.id === 'model:app/User.php:User' ? { ...item, target: { ...item.target, path: '../escape.ts' } } : item
       ),
     };
-    expect(() => generateModel(poisoned, 'model:User', root, false)).toThrow(/escapes/);
+    expect(() => generateModel(poisoned, 'model:app/User.php:User', root, false)).toThrow(/escapes/);
+  });
+
+  it('rejects generated writes that escape through a symlinked directory', () => {
+    const root = temp('l2z-target-');
+    const outside = temp('l2z-outside-');
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { '@zintrust/core': '*' } }));
+    mkdirSync(path.join(root, 'config'));
+    mkdirSync(path.join(root, 'routes'));
+    mkdirSync(path.join(root, 'app'));
+    writeFileSync(path.join(root, 'routes', 'api.ts'), 'export function registerRoutes(): void {}\n');
+    symlinkSync(outside, path.join(root, 'app', 'Models'));
+
+    expect(() => safeTargetPath(root, 'app/Models/User.ts')).toThrow(/escapes/);
+    expect(() => writeGenerated(root, 'app/Models/User.ts', 'export {}\n', false)).toThrow(/escapes/);
+    expect(existsSync(path.join(outside, 'User.ts'))).toBe(false);
   });
 });

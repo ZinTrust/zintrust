@@ -67,11 +67,16 @@ const isInside = (root: string, target: string): boolean => {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
 
+/**
+ * Scan PHP sources. `extraExclude` is added to the sandbox defaults
+ * (`vendor`, `node_modules`, `.git`, `storage`); it does not replace them.
+ */
 export const scanPhpFiles = (
   repoPath: string,
   include: readonly string[] = DEFAULT_INCLUDE,
-  exclude: readonly string[] = DEFAULT_EXCLUDE
+  extraExclude: readonly string[] = []
 ): ScanResult => {
+  const exclude = [...DEFAULT_EXCLUDE, ...extraExclude];
   const root = realpathSync(repoPath);
   const files: ScannedFile[] = [];
   const warnings: string[] = [];

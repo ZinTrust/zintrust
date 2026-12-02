@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { csrfTokensEqual } from '@security/CsrfTokenManager';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -7,11 +8,13 @@ beforeEach(() => {
 describe('CsrfMiddleware helpers and middleware behavior', () => {
   it('skips CSRF when skipPaths match', async () => {
     vi.doMock('@security/CsrfTokenManager', () => ({
+      csrfTokensEqual,
       CsrfTokenManager: {
         create: () => ({ generateToken: () => 't', validateToken: () => true, cleanup: () => 0 }),
       },
     }));
     vi.doMock('@session/SessionManager', () => ({
+      SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -35,12 +38,14 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
     const token = 'tok1';
 
     vi.doMock('@security/CsrfTokenManager', () => ({
+      csrfTokensEqual,
       CsrfTokenManager: {
         create: () => ({ generateToken: () => token, validateToken: () => true, cleanup: () => 0 }),
       },
     }));
 
     vi.doMock('@session/SessionManager', () => ({
+      SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -74,6 +79,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
   it('POST without valid token returns 403', async () => {
     vi.resetModules();
     vi.doMock('@security/CsrfTokenManager', () => ({
+      csrfTokensEqual,
       CsrfTokenManager: {
         create: () => ({
           generateToken: () => 't',
@@ -84,6 +90,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
     }));
 
     vi.doMock('@session/SessionManager', () => ({
+      SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -101,6 +108,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
         res.status = s;
       },
       json: (p: any) => (res.payload = p),
+      locals: {},
     };
 
     let nextCalled = false;
@@ -115,12 +123,14 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
   it('POST with valid token in header proceeds', async () => {
     vi.resetModules();
     vi.doMock('@security/CsrfTokenManager', () => ({
+      csrfTokensEqual,
       CsrfTokenManager: {
         create: () => ({ generateToken: () => 't', validateToken: () => true, cleanup: () => 0 }),
       },
     }));
 
     vi.doMock('@session/SessionManager', () => ({
+      SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -156,6 +166,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
   it('validates matching cookie and echoed header tokens', async () => {
     vi.resetModules();
     vi.doMock('@security/CsrfTokenManager', () => ({
+      csrfTokensEqual,
       CsrfTokenManager: {
         create: () => ({
           generateToken: () => 't',
@@ -165,6 +176,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
       },
     }));
     vi.doMock('@session/SessionManager', () => ({
+      SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -186,6 +198,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
         res.status = s;
       },
       json: (p: any) => (res.payload = p),
+      locals: {},
     };
 
     let nextCalled = false;
