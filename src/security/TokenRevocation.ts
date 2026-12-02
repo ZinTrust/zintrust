@@ -134,6 +134,13 @@ const createMemoryStore = (): TokenRevocationStore => {
     }
   };
 
+  const reclaimExpiredCapacity = (now: number): void => {
+    for (const id of revoked.keys()) {
+      const expiresAtMs = revoked.get(id);
+      if (expiresAtMs !== undefined && expiresAtMs <= now) revoked.delete(id);
+    }
+  };
+
   return {
     async revoke(key: RevocationKey): Promise<void> {
       if (!revoked.has(key.id) && revoked.size >= maxEntries) {
@@ -141,6 +148,8 @@ const createMemoryStore = (): TokenRevocationStore => {
         if (now >= nextCapacityCleanupAt) {
           cleanupExpired();
           nextCapacityCleanupAt = now + AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS;
+        } else {
+          reclaimExpiredCapacity(now);
         }
         if (revoked.size >= maxEntries) {
           const oldest = revoked.keys().next();

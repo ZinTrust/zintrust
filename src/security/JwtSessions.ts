@@ -164,6 +164,16 @@ const createMemoryStore = (): JwtSessionsStore => {
     }
   };
 
+  const reclaimExpiredCapacity = (now: number): void => {
+    for (const id of active.keys()) {
+      const expiresAtMs = active.get(id);
+      if (expiresAtMs !== undefined && expiresAtMs <= now) {
+        active.delete(id);
+        indexDelete(id);
+      }
+    }
+  };
+
   return {
     async upsertActive(key: SessionKey): Promise<void> {
       if (!active.has(key.id) && active.size >= maxEntries) {
@@ -171,6 +181,8 @@ const createMemoryStore = (): JwtSessionsStore => {
         if (now >= nextCapacityCleanupAt) {
           cleanupExpired();
           nextCapacityCleanupAt = now + AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS;
+        } else {
+          reclaimExpiredCapacity(now);
         }
         if (active.size >= maxEntries) {
           const oldest = active.keys().next();

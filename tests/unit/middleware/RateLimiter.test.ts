@@ -1,5 +1,6 @@
 import type { IRequest } from '@/http/Request';
 import type { IResponse } from '@/http/Response';
+import { setRequestBody } from '@/http/middleware/BodyParsingMiddleware';
 import { RateLimiter } from '@/middleware/RateLimiter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -61,6 +62,30 @@ describe('RateLimiter', () => {
     await middleware(req, res, next);
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.setStatus).toHaveBeenCalledWith(429);
+  });
+
+  it('uses authentication normalization for tagged form-urlencoded login emails', () => {
+    const accountKeyForForm = (email: string): string | undefined => {
+      let body: unknown;
+      const formRequest = {
+        getBody: () => body,
+        setBody: (value: unknown) => {
+          body = value;
+        },
+      } as unknown as IRequest;
+      const formBody = `email=${encodeURIComponent(email)}`;
+      setRequestBody(
+        formRequest,
+        { ok: true, bytes: Buffer.from(formBody), text: formBody },
+        'application/x-www-form-urlencoded'
+      );
+      return RateLimiter.accountKey(formRequest);
+    };
+
+    expect(accountKeyForForm('user<one>@example.com')).toBe(
+      accountKeyForForm('user<two>@example.com')
+    );
+    expect(accountKeyForForm('user<one>@example.com')).toBe(accountKeyForForm('user@example.com'));
   });
 
   it('should block requests exceeding limit', async () => {

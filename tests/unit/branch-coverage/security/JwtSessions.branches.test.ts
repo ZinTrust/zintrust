@@ -201,6 +201,39 @@ describe('branch coverage: JwtSessions branches', () => {
     nowSpy.mockRestore();
   });
 
+  it('reclaims expired capacity during cooldown before evicting a live session', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100_000);
+    state.env['MAX_MEMORY_ENTRIES'] = '2';
+    state.jwt.decode.mockImplementation((token: string) => {
+      const expByToken: Record<string, number> = {
+        a: 200,
+        b: 101,
+        c: 105,
+        d: 300,
+      };
+      return { exp: expByToken[token], jti: token, sub: `subject-${token}` };
+    });
+
+    try {
+      const sessions = await load();
+      await sessions.register('a');
+      await sessions.register('b');
+      vi.setSystemTime(102_000);
+      await sessions.register('c');
+      vi.setSystemTime(106_000);
+      await sessions.register('d');
+
+      expect(await sessions.isActive('a')).toBe(true);
+      expect(await sessions.isActive('c')).toBe(false);
+      expect(await sessions.isActive('d')).toBe(true);
+      await sessions.logoutAll('subject-a');
+      expect(await sessions.isActive('a')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stores null subject columns for sessions without a sub claim', async () => {
     state.env['JWT_SESSION_DRIVER'] = 'database';
     state.jwt.decode.mockReturnValue({ exp: futureExp(), jti: 'no-sub' });

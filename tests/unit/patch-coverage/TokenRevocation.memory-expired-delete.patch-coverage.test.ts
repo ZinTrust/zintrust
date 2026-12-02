@@ -120,4 +120,41 @@ describe('patch coverage: TokenRevocation memory expired delete branch', () => {
       else process.env['MAX_MEMORY_ENTRIES'] = previousLimit;
     }
   });
+
+  it('reclaims expired capacity during cooldown before evicting a live revocation', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(100_000);
+    const previousDriver = process.env['JWT_REVOCATION_DRIVER'];
+    const previousLimit = process.env['MAX_MEMORY_ENTRIES'];
+    process.env['JWT_REVOCATION_DRIVER'] = 'memory';
+    process.env['MAX_MEMORY_ENTRIES'] = '2';
+
+    try {
+      const { TokenRevocation } = await import('../../../src/security/TokenRevocation');
+      TokenRevocation._resetForTests();
+
+      const tokenA = makeJwtWithExp(200, { jti: 'a' });
+      const tokenB = makeJwtWithExp(101, { jti: 'b' });
+      const tokenC = makeJwtWithExp(105, { jti: 'c' });
+      const tokenD = makeJwtWithExp(300, { jti: 'd' });
+
+      await TokenRevocation.revoke(`Bearer ${tokenA}`);
+      await TokenRevocation.revoke(`Bearer ${tokenB}`);
+      vi.setSystemTime(102_000);
+      await TokenRevocation.revoke(`Bearer ${tokenC}`);
+      vi.setSystemTime(106_000);
+      await TokenRevocation.revoke(`Bearer ${tokenD}`);
+
+      await expect(TokenRevocation.isRevoked(tokenA)).resolves.toBe(true);
+      await expect(TokenRevocation.isRevoked(tokenC)).resolves.toBe(false);
+      await expect(TokenRevocation.isRevoked(tokenD)).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+      if (previousDriver === undefined) delete process.env['JWT_REVOCATION_DRIVER'];
+      else process.env['JWT_REVOCATION_DRIVER'] = previousDriver;
+      if (previousLimit === undefined) delete process.env['MAX_MEMORY_ENTRIES'];
+      else process.env['MAX_MEMORY_ENTRIES'] = previousLimit;
+    }
+  });
 });
