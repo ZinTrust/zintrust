@@ -15,6 +15,7 @@ import {
   type MiddlewareFailureResponder,
 } from '@middleware/MiddlewareFailureResponder';
 import type { Middleware } from '@middleware/MiddlewareStack';
+import { normalizeEmailIdentity } from '@security/EmailIdentity';
 
 export interface RateLimitOptions {
   /** Master switch (RATE_LIMIT_ENABLED). Defaults to the env value at import. */
@@ -357,7 +358,9 @@ export const RateLimiter = Object.freeze({
     const body: unknown = req.getBody();
     if (typeof body !== 'object' || body === null || !('email' in body)) return undefined;
     if (typeof body.email !== 'string' || body.email.trim() === '') return undefined;
-    return createHash('sha256').update(body.email.trim().toLowerCase()).digest('hex');
+    const email = normalizeEmailIdentity(body.email, false);
+    if (email === '') return undefined;
+    return createHash('sha256').update(email).digest('hex');
   },
   /**
    * Configure the store used by the programmatic API (attempt/tooManyAttempts/till/clear).

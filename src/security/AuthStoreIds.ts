@@ -2,6 +2,8 @@ import { generateUuid } from '@common/utility';
 import { Env } from '@config/env';
 import { ErrorFactory } from '@exceptions/ZintrustError';
 
+export const AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS = 60_000;
+
 export const resolveAuthStoreMemoryLimit = (): number => {
   const raw = Env.get('MAX_MEMORY_ENTRIES', '50000').trim();
   const configured = Env.getInt('MAX_MEMORY_ENTRIES', 50_000);
