@@ -125,7 +125,7 @@ describe('M2 generator', () => {
   });
 
   it('does not generate into a source fixture', () => {
-    expect(() => generateModel(analyzeProject(fixture), 'model:app/User.php:User', fixture, false)).toThrow(/zin app/);
+    expect(() => generateModel(analyzeProject(fixture), 'model:app/User.php:User', fixture, false)).toThrow(/must not overlap/);
     expect(existsSync(path.join(fixture, 'app/Models/User.ts'))).toBe(false);
   });
 });

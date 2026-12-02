@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeProject, generateModel, redactSecrets, saveManifest } from '../src/index.js';
-import { safeTargetPath, writeGenerated } from '../src/generate/target.js';
+import { preflightTarget, safeTargetPath, writeGenerated } from '../src/generate/target.js';
 import { scanPhpFiles } from '../src/scan.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +80,21 @@ describe('M3 checkpoint safety', () => {
 });
 
 describe('M3 secret redaction and target confinement', () => {
+  it('rejects source/target overlap, including symlink aliases, before generation', () => {
+    const source = temp('l2z-source-');
+    const target = path.join(source, 'target');
+    mkdirSync(target);
+    const alias = path.join(temp('l2z-alias-'), 'source');
+    symlinkSync(source, alias);
+    const manifest = analyzeProject(fixture);
+    manifest.source.root = source;
+    for (const candidate of [source, target, alias, path.dirname(source)]) {
+      expect(() => preflightTarget(candidate, source)).toThrow(/must not overlap/);
+    }
+    expect(() => generateModel(manifest, 'model:app/User.php:User', alias, true)).toThrow(/must not overlap/);
+    expect(existsSync(path.join(source, 'app'))).toBe(false);
+  });
+
   it('masks secret JSON values but preserves route information', () => {
     const output = redactSecrets(
       JSON.stringify([

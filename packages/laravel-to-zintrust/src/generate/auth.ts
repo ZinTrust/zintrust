@@ -82,7 +82,7 @@ export const generateAuthAndPolicies = (
   overwrite: boolean
 ): GenerationResult => {
   const result: GenerationResult = { written: [], skipped: [], needsReview: [], errors: [] };
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   if (hasAuthSignal(manifest)) {
     const outcome = writeGenerated(root, SETUP_PATH, renderSetup(), overwrite);
     if (outcome.status === 'skipped') result.skipped.push(SETUP_PATH);

@@ -28,6 +28,9 @@ import { detectLaravelVersion } from './version.js';
 const MAX_DOC_CHARS = 50000;
 const manifests = new Map<string, Manifest>();
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const packageMetadata: { version: string } = JSON.parse(
+  readFileSync(path.join(packageRoot, 'package.json'), 'utf8')
+);
 
 type TextResult = {
   content: Array<{ type: 'text'; text: string }>;
@@ -445,7 +448,7 @@ const registerDocTools = (server: McpServer): void => {
 };
 
 export const buildServer = (): McpServer => {
-  const server = new McpServer({ name: 'laravel-to-zintrust', version: '0.1.0' });
+  const server = new McpServer({ name: 'laravel-to-zintrust', version: packageMetadata.version });
   registerAnalyzeTools(server);
   registerLookupTools(server);
   registerItemGenerateTools(server);

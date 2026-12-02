@@ -17,20 +17,55 @@ Every artifact carries a confidence level, a source snippet, a target path, a pl
 1. **Analyze.** Point the tool at a Laravel repository. Version detection uses `composer.lock`, `composer.json` and directory layout, so Laravel 6 through 13 are handled with the same output shape.
 2. **Review mappings.** Inspect each artifact and record decisions for anything the tool flagged. Manifests can be checkpointed outside the source repo and resumed later.
 3. **Generate.** Generate models, migrations, controllers, routes, jobs, workers, schedules, auth setup, policies and integration stubs into the target ZinTrust app. Generated files contain a `NEEDS REVIEW` header showing the source file, target file and mapping beside the code. Passport, Sanctum, Fortify and 2FA setups stay as recorded manual decisions.
-4. **Verify.** Compare expected routes and schedules against `zin routes --json` and `zin schedule:list --json`, then smoke-test `zin s` and `zin s --wg` and run `zin qa`. Use `mapping_coverage` to check that at least 80% of inventoried artifacts have a mechanical mapping, and `coverage_by_profile` to see generation progress per Laravel profile.
+4. **Verify.** Compare expected routes and schedules against `zin routes --json` and `zin schedule:list --json`. Optional runtime/QA checks invoke `zin s`, `zin s --wg`, and `zin qa`; timeouts fail rather than proving readiness. Check both runtimes independently with HTTP health checks and application tests. `mapping_coverage` measures mapping metadata, not translated business logic; `coverage_by_profile` measures file-generation progress, not correctness. Neither 80% indicator proves migration completeness.
 
 ## Safety rules
 
-- The Laravel source repo is read-only; source access is sandboxed and skips secrets and vendor directories.
+- Static analysis does not execute PHP or write source files. Scanning filters paths and skips symlinks and vendor directories; this is not an OS sandbox, and PHP source can contain secrets.
 - A target must be an existing ZinTrust app; nothing is scaffolded automatically.
-- Existing target files are never replaced unless `overwrite` is explicitly set.
+- The target and source roots must not overlap. Existing generated destinations are skipped unless `overwrite` is set; route generation can still patch `routes/api.ts` to register the generated routes.
 - Generated code follows the ZinTrust conventions: plain TypeScript, `@zintrust/core` imports, factory functions instead of classes, and no runtime-specific branches.
+- Optional Artisan inspection and verification execute trusted application code, which can have boot-time side effects. Review tool access and your MCP client's handling of source snippets.
 
 ## Running it
 
+Use Node.js 22.12 or newer. No source checkout or global installation is required:
+
 ```bash
-npm run build -w @zintrust/laravel-to-zintrust
-node --import tsx packages/laravel-to-zintrust/src/bin.ts
+claude mcp add laravel-to-zintrust -- npx -y @zintrust/laravel-to-zintrust
 ```
 
-Configure an MCP client to launch `zin-migrate-laravel` over stdio. The package README lists every available tool.
+For Claude Desktop or Cursor (`.cursor/mcp.json`), use:
+
+```json
+{
+  "mcpServers": {
+    "laravel-to-zintrust": {
+      "command": "npx",
+      "args": ["-y", "@zintrust/laravel-to-zintrust"]
+    }
+  }
+}
+```
+
+VS Code uses `.vscode/mcp.json` with a different shape:
+
+```json
+{
+  "servers": {
+    "laravel-to-zintrust": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@zintrust/laravel-to-zintrust"]
+    }
+  }
+}
+```
+
+The command waits for MCP messages over stdio. Provide the absolute Laravel repository path as `repoPath` to `analyze_laravel_project`, not as a command-line argument. Use `stateDir` outside the source repository to checkpoint progress; after a server restart, call `load_manifest` before using its ID again. Pin a reviewed published package version in client configurations when reproducibility matters.
+
+## Migration boundaries
+
+Controllers, job processors, policies, configuration, and integrations include scaffolds or review stubs, not translated business logic. Review resource/group routes, middleware semantics, model casts/relationships, schema-alter operations, foreign keys, column modifiers, schedules/timezones, and adapter registration manually. Passport, Sanctum, Fortify, MFA, AI/vector features, providers, and third-party integrations are not comprehensively converted.
+
+Never deploy generated code or run generated database migrations without reviewing the diff, testing the target schema, and verifying behavior with representative application tests. The [package README](https://www.npmjs.com/package/@zintrust/laravel-to-zintrust) contains setup, tool arguments, a step-by-step workflow, JavaScript API usage, and troubleshooting.
