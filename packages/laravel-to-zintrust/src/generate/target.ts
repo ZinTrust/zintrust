@@ -29,8 +29,14 @@ const declaresCore = (pkg: Record<string, unknown>): boolean => {
 };
 
 /** Require an existing `zin new` app; never invent or overwrite a target scaffold. */
-export const preflightTarget = (targetPath: string): TargetApp => {
+export const preflightTarget = (targetPath: string, sourcePath?: string): TargetApp => {
   const root = realpathSync(targetPath);
+  if (sourcePath !== undefined) {
+    const source = realpathSync(sourcePath);
+    if (!pathEscapes(source, root) || !pathEscapes(root, source)) {
+      throw new TypeError('Target app and Laravel source repository must not overlap');
+    }
+  }
   const packageFile = path.join(root, 'package.json');
   if (!existsSync(packageFile)) throw new TypeError('Target must be an existing zin app (package.json missing)');
   if (!declaresCore(readPackageJson(packageFile))) {

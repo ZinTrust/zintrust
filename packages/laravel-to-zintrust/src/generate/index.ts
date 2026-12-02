@@ -56,7 +56,7 @@ export const generateModel = (
   overwrite: boolean
 ): GenerationResult => {
   const result = emptyResult();
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   const item = findItem(manifest, itemId);
   if (item === undefined || item.kind !== 'model') {
     result.errors.push(`Unknown model item: ${itemId}`);
@@ -73,7 +73,7 @@ export const generateMigration = (
   overwrite: boolean
 ): GenerationResult => {
   const result = emptyResult();
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   const item = findItem(manifest, itemId);
   if (item === undefined || item.kind !== 'migration') {
     result.errors.push(`Unknown migration item: ${itemId}`);
@@ -105,7 +105,7 @@ export const generateRoutesAndControllers = (
   overwrite: boolean
 ): GenerationResult => {
   const result = emptyResult();
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   const controllers = itemsOf(manifest, 'controller');
   for (const item of controllers) {
     emit(result, root, item.target.path, renderController(item, controllerMethods(manifest, item)), overwrite, item);
@@ -153,7 +153,7 @@ export const generateJobsAndWorkers = (
   overwrite: boolean
 ): GenerationResult => {
   const result = emptyResult();
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   for (const item of itemsOf(manifest, 'job')) {
     emit(result, root, item.target.path, renderJob(item), overwrite, item);
     const workerName = `app/Workers/${(item.target.symbol ?? 'Job').replace(/Job$/, '')}Worker.ts`;
@@ -168,7 +168,7 @@ export const generateSchedules = (
   overwrite: boolean
 ): GenerationResult => {
   const result = emptyResult();
-  const root = preflightTarget(targetPath).root;
+  const root = preflightTarget(targetPath, manifest.source.root).root;
   for (const item of itemsOf(manifest, 'schedule')) {
     emit(result, root, generatedPathFor(item), renderSchedule(item), overwrite, item);
   }
