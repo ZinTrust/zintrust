@@ -75,6 +75,7 @@ describe('patch coverage: TokenRevocation memory expired delete branch', () => {
       const tokenAUpdated = makeJwtWithExp(exp + 10, { jti: 'a' });
       const tokenB = makeJwtWithExp(exp, { jti: 'b' });
       const tokenC = makeJwtWithExp(exp, { jti: 'c' });
+      const tokenD = makeJwtWithExp(exp, { jti: 'd' });
       const expiredToken = makeJwtWithExp(exp - 120, { jti: 'expired' });
 
       await TokenRevocation.revoke(`Bearer ${tokenA}`);
@@ -90,10 +91,22 @@ describe('patch coverage: TokenRevocation memory expired delete branch', () => {
       await expect(TokenRevocation.isRevoked(tokenAUpdated)).resolves.toBe(true);
       await expect(TokenRevocation.isRevoked(tokenB)).resolves.toBe(true);
 
-      await TokenRevocation.revoke(`Bearer ${tokenC}`);
+      const entriesSpy = vi.spyOn(Map.prototype, 'entries');
+      try {
+        await TokenRevocation.revoke(`Bearer ${tokenC}`);
+        const sweepsAfterFirstWrite = entriesSpy.mock.calls.length;
+        expect(sweepsAfterFirstWrite).toBeGreaterThan(0);
+        await TokenRevocation.revoke(`Bearer ${tokenD}`);
+        expect(entriesSpy).toHaveBeenCalledTimes(sweepsAfterFirstWrite);
+        await TokenRevocation.cleanupExpired();
+        expect(entriesSpy.mock.calls.length).toBeGreaterThan(sweepsAfterFirstWrite);
+      } finally {
+        entriesSpy.mockRestore();
+      }
       await expect(TokenRevocation.isRevoked(tokenA)).resolves.toBe(false);
-      await expect(TokenRevocation.isRevoked(tokenB)).resolves.toBe(true);
+      await expect(TokenRevocation.isRevoked(tokenB)).resolves.toBe(false);
       await expect(TokenRevocation.isRevoked(tokenC)).resolves.toBe(true);
+      await expect(TokenRevocation.isRevoked(tokenD)).resolves.toBe(true);
 
       process.env['MAX_MEMORY_ENTRIES'] = '1invalid';
       TokenRevocation._resetForTests();

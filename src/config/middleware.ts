@@ -17,6 +17,7 @@ import { SanitizeBodyMiddleware } from '@middleware/SanitizeBodyMiddleware';
 import { SecurityMiddleware } from '@middleware/SecurityMiddleware';
 import { ValidationMiddleware } from '@middleware/ValidationMiddleware';
 import { StartupConfigFile, StartupConfigFileRegistry } from '@runtime/StartupConfigFileRegistry';
+import { normalizeEmailIdentity } from '@security/EmailIdentity';
 import { Sanitizer } from '@security/Sanitizer';
 import { Schema } from '@validation/Validator';
 
@@ -249,7 +250,7 @@ function createAuthValidationMiddlewares(
         .required(MiddlewareBody.password)
         .string(MiddlewareBody.password),
       {
-        email: (v) => Sanitizer.email(v).trim().toLowerCase(),
+        email: normalizeEmailIdentity,
         password: (v) => Sanitizer.safePasswordChars(v),
       },
       { onFailure: responders.validateLogin, middlewareKey: 'validateLogin' }
@@ -266,7 +267,7 @@ function createAuthValidationMiddlewares(
         .minLength(MiddlewareBody.password, 8),
       {
         name: (v) => Sanitizer.nameText(v).trim(),
-        email: (v) => Sanitizer.email(v).trim().toLowerCase(),
+        email: normalizeEmailIdentity,
         password: (v) => Sanitizer.safePasswordChars(v),
       },
       { onFailure: responders.validateRegister, middlewareKey: 'validateRegister' }

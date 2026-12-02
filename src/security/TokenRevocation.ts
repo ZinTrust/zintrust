@@ -8,6 +8,7 @@ import { ErrorFactory } from '@exceptions/ZintrustError';
 import { useDatabase } from '@orm/Database';
 import { registerDatabasesFromRuntimeConfig } from '@orm/DatabaseRuntimeRegistration';
 import {
+  AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS,
   hashAuthStoreToken,
   resolveAuthStoreMemoryLimit,
   shouldRetryAuthStoreInsertWithGeneratedId,
@@ -124,6 +125,7 @@ const logWarnBestEffort = (message: string, meta: Record<string, unknown>): void
 const createMemoryStore = (): TokenRevocationStore => {
   const revoked = new Map<string, number>();
   const maxEntries = resolveAuthStoreMemoryLimit();
+  let nextCapacityCleanupAt = 0;
 
   const cleanupExpired = (): void => {
     const now = Date.now();
@@ -135,7 +137,11 @@ const createMemoryStore = (): TokenRevocationStore => {
   return {
     async revoke(key: RevocationKey): Promise<void> {
       if (!revoked.has(key.id) && revoked.size >= maxEntries) {
-        cleanupExpired();
+        const now = Date.now();
+        if (now >= nextCapacityCleanupAt) {
+          cleanupExpired();
+          nextCapacityCleanupAt = now + AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS;
+        }
         if (revoked.size >= maxEntries) {
           const oldest = revoked.keys().next();
           if (oldest.done !== true) revoked.delete(oldest.value);

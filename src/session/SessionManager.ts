@@ -5,6 +5,7 @@ import { ErrorFactory } from '@exceptions/ZintrustError';
 export type SessionData = Record<string, unknown>;
 
 export const SESSION_REGENERATE_LOCALS_KEY = 'regenerateSessionId';
+export const SESSION_ROTATION_BASE_LOCALS_KEY = 'zintrustSessionRotationBase';
 
 export interface ISession {
   id: string;

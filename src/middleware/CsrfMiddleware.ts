@@ -15,7 +15,11 @@ import {
 import type { Middleware } from '@middleware/MiddlewareStack';
 import type { ICsrfTokenManager } from '@security/CsrfTokenManager';
 import { csrfTokensEqual, CsrfTokenManager } from '@security/CsrfTokenManager';
-import { SESSION_REGENERATE_LOCALS_KEY, SessionManager } from '@session/SessionManager';
+import {
+  SESSION_REGENERATE_LOCALS_KEY,
+  SESSION_ROTATION_BASE_LOCALS_KEY,
+  SessionManager,
+} from '@session/SessionManager';
 
 export interface CsrfOptions {
   /** Master switch (CSRF_ENABLED). Defaults to securityConfig.csrf.enabled. */
@@ -75,22 +79,29 @@ const getSharedSessionManager = (): ReturnType<typeof SessionManager.create> => 
   return sharedSessionManager;
 };
 
+const isSessionRotation = (value: unknown): value is () => Promise<string> =>
+  typeof value === 'function';
+
 const createSessionRotationHandler = (
   manager: ICsrfTokenManager,
   sessions: ReturnType<typeof SessionManager.create>,
   req: IRequest,
   res: IResponse,
   cookieName: string,
-  cookieSecure: boolean
+  cookieSecure: boolean,
+  originalSessionId: string
 ): (() => Promise<string>) => {
+  const previousRotation: unknown = res.locals[SESSION_REGENERATE_LOCALS_KEY];
+  let tokenSessionId = originalSessionId;
   return async (): Promise<string> => {
-    const currentSessionId =
-      typeof req.sessionId === 'string'
-        ? req.sessionId
-        : (req.context['sessionId'] as string | undefined);
-    if (currentSessionId !== undefined) await manager.invalidateToken(currentSessionId);
-    const rotatedSessionId = await sessions.regenerateSessionId(req, res);
+    await manager.invalidateToken(tokenSessionId);
+    const baseRotation: unknown = res.locals[SESSION_ROTATION_BASE_LOCALS_KEY];
+    const rotation = isSessionRotation(baseRotation) ? baseRotation : previousRotation;
+    const rotatedSessionId: string = isSessionRotation(rotation)
+      ? await rotation()
+      : await sessions.regenerateSessionId(req, res);
     const rotatedToken = await manager.generateToken(rotatedSessionId);
+    tokenSessionId = rotatedSessionId;
     const secureFlag = cookieSecure ? '; Secure' : '';
     replaceNamedCookie(
       res,
@@ -185,7 +196,8 @@ export const CsrfMiddleware = Object.freeze({
         req,
         res,
         config.cookieName ?? 'XSRF-TOKEN',
-        cookieSecure
+        cookieSecure,
+        sessionId
       );
 
       const method = req.getMethod();

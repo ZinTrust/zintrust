@@ -10,6 +10,7 @@ import { useDatabase } from '@orm/Database';
 import type { DatabaseConfig } from '@orm/DatabaseAdapter';
 import { registerDatabasesFromRuntimeConfig } from '@orm/DatabaseRuntimeRegistration';
 import {
+  AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS,
   hashAuthStoreToken,
   resolveAuthStoreMemoryLimit,
   shouldRetryAuthStoreInsertWithGeneratedId,
@@ -150,6 +151,7 @@ const createMemoryStore = (): JwtSessionsStore => {
   const subIndex = new Map<string, Set<string>>();
   const idToSub = new Map<string, string>();
   const maxEntries = resolveAuthStoreMemoryLimit();
+  let nextCapacityCleanupAt = 0;
   const { indexDelete, indexAdd } = createSessionIndexes(subIndex, idToSub);
 
   const cleanupExpired = (): void => {
@@ -165,7 +167,11 @@ const createMemoryStore = (): JwtSessionsStore => {
   return {
     async upsertActive(key: SessionKey): Promise<void> {
       if (!active.has(key.id) && active.size >= maxEntries) {
-        cleanupExpired();
+        const now = Date.now();
+        if (now >= nextCapacityCleanupAt) {
+          cleanupExpired();
+          nextCapacityCleanupAt = now + AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS;
+        }
         if (active.size >= maxEntries) {
           const oldest = active.keys().next();
           if (oldest.done !== true) {
