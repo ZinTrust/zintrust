@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +52,8 @@ describe('M0 stdio MCP server', () => {
     const messages = await collect();
     const initialize = messages.find((message) => message.id === 1);
     expect(initialize).toBeDefined();
+    const metadata: { version: string } = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
+    expect(initialize?.result).toMatchObject({ serverInfo: { version: metadata.version } });
     const toolsMessage = messages.find((message) => message.id === 2);
     expect(toolsMessage).toBeDefined();
     const result = toolsMessage?.result as { tools?: Array<{ name: string }> } | undefined;

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.zintrust/laravel-to-zintrust",
+  "title": "Laravel to ZinTrust Migrator",
+  "description": "Analyze local Laravel 6-13 apps and generate reviewable ZinTrust migration scaffolds.",
+  "version": "4.6.1",
+  "repository": {
+    "url": "https://github.com/ZinTrust/zintrust",
+    "source": "github",
+    "subfolder": "packages/laravel-to-zintrust"
+  },
+  "websiteUrl": "https://zintrust.com/laravel-migration",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@zintrust/laravel-to-zintrust",
+      "version": "4.6.1",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
