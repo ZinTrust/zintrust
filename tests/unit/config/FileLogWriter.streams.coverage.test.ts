@@ -176,6 +176,22 @@ describe('FileLogWriter (streams coverage)', () => {
     expect(fsMocks.appendFileSync).not.toHaveBeenCalled();
   });
 
+  it('serializes non-Error objects when reporting file logging failures', async () => {
+    const { FileLogWriter } = await import('@config/FileLogWriter');
+
+    FileLogWriter.write('fails');
+    await new Promise((resolve) => setImmediate(resolve));
+    const onError = stream.on.mock.calls.find(([event]) => event === 'error')?.[1];
+    expect(onError).toBeTypeOf('function');
+    onError({ code: 'EIO', message: 'disk unavailable' });
+
+    expect(FileLogWriter.getStatus().lastError).toBe('{"code":"EIO","message":"disk unavailable"}');
+    expect(emitWarning).toHaveBeenCalledWith(
+      'File logging failed: {"code":"EIO","message":"disk unavailable"}',
+      { type: 'ZinTrustFileLogWarning', code: 'ZINTRUST_FILE_LOG_WRITE_FAILED' }
+    );
+  });
+
   it('does not touch the filesystem in Workers', async () => {
     vi.stubGlobal('WebSocketPair', () => undefined);
     try {
