@@ -15,6 +15,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
     }));
     vi.doMock('@session/SessionManager', () => ({
       SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
+      SESSION_ROTATION_BASE_LOCALS_KEY: 'zintrustSessionRotationBase',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -46,6 +47,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
 
     vi.doMock('@session/SessionManager', () => ({
       SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
+      SESSION_ROTATION_BASE_LOCALS_KEY: 'zintrustSessionRotationBase',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -91,6 +93,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
 
     vi.doMock('@session/SessionManager', () => ({
       SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
+      SESSION_ROTATION_BASE_LOCALS_KEY: 'zintrustSessionRotationBase',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -131,6 +134,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
 
     vi.doMock('@session/SessionManager', () => ({
       SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
+      SESSION_ROTATION_BASE_LOCALS_KEY: 'zintrustSessionRotationBase',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
@@ -177,6 +181,7 @@ describe('CsrfMiddleware helpers and middleware behavior', () => {
     }));
     vi.doMock('@session/SessionManager', () => ({
       SESSION_REGENERATE_LOCALS_KEY: 'regenerateSessionId',
+      SESSION_ROTATION_BASE_LOCALS_KEY: 'zintrustSessionRotationBase',
       SessionManager: { create: () => ({ ensureSessionId: async () => 'sid' }) },
     }));
 
