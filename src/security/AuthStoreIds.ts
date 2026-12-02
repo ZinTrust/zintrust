@@ -1,4 +1,30 @@
 import { generateUuid } from '@common/utility';
+import { Env } from '@config/env';
+import { ErrorFactory } from '@exceptions/ZintrustError';
+
+export const AUTH_STORE_CAPACITY_CLEANUP_INTERVAL_MS = 60_000;
+
+export const resolveAuthStoreMemoryLimit = (): number => {
+  const raw = Env.get('MAX_MEMORY_ENTRIES', '50000').trim();
+  const configured = Env.getInt('MAX_MEMORY_ENTRIES', 50_000);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(configured) || configured <= 0) {
+    throw ErrorFactory.createConfigError('MAX_MEMORY_ENTRIES must be a positive integer');
+  }
+  return configured;
+};
+
+export const hashAuthStoreToken = async (token: string): Promise<string> => {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.subtle?.digest !== 'function') {
+    throw ErrorFactory.createSecurityError('SHA-256 is unavailable for auth-store token keys');
+  }
+
+  const digest = await cryptoApi.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(
+    ''
+  );
+  return hex;
+};
 
 const getErrorMessage = (error: unknown): string => {
   return error instanceof Error ? error.message : String(error);

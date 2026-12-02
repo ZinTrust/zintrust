@@ -21,6 +21,33 @@ import type {
   RuntimeAdapter,
 } from '@runtime/RuntimeAdapter';
 
+const DEFAULT_MAX_BODY_SIZE = 10 * 1024 * 1024;
+
+const resolveMaxBodySize = (configured?: number): number => {
+  if (configured !== undefined) {
+    if (!Number.isSafeInteger(configured) || configured <= 0) {
+      throw ErrorFactory.createConfigError(
+        'maxBodySize must be a positive integer number of bytes'
+      );
+    }
+    return configured;
+  }
+
+  const raw = Env.get('MAX_BODY_SIZE', String(DEFAULT_MAX_BODY_SIZE)).trim();
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw ErrorFactory.createConfigError(
+      'MAX_BODY_SIZE must be a positive integer number of bytes'
+    );
+  }
+  const size = Number(raw);
+  if (!Number.isSafeInteger(size)) {
+    throw ErrorFactory.createConfigError(
+      'MAX_BODY_SIZE must be a positive integer number of bytes'
+    );
+  }
+  return size;
+};
+
 export interface FargateEnvironment {
   [key: string]: unknown;
   nodeEnv: NodeJS.ProcessEnv['NODE_ENV'];
@@ -43,6 +70,8 @@ export function createFargateAdapter(config: AdapterConfig): RuntimeAdapter & {
   stop(): Promise<void>;
 } {
   const logger = config.logger ?? createDefaultFargateLogger();
+  const maxBodySize = resolveMaxBodySize(config.maxBodySize);
+  const resolvedConfig = { ...config, maxBodySize };
   const state: FargateAdapterState = {};
 
   return {
@@ -66,7 +95,7 @@ export function createFargateAdapter(config: AdapterConfig): RuntimeAdapter & {
     },
 
     async startServer(port: number = 3000, host: string = '0.0.0.0'): Promise<void> {
-      return startFargateServer(state, config, logger, port, host);
+      return startFargateServer(state, resolvedConfig, logger, port, host);
     },
 
     async stop(): Promise<void> {
@@ -160,20 +189,59 @@ export async function stopFargateServer(
  * Read the full request body (Buffer) for IncomingMessage.
  * Exported for unit testing.
  */
-export async function readIncomingMessageBody(req: IncomingMessage): Promise<Buffer | null> {
+const createPayloadTooLargeError = (): Error =>
+  Object.assign(ErrorFactory.createGeneralError('Payload Too Large'), {
+    statusCode: 413,
+    code: 'BODY_TOO_LARGE',
+  });
+
+export async function readIncomingMessageBody(
+  req: IncomingMessage,
+  configuredMaxBytes?: number
+): Promise<Buffer | null> {
+  const maxBytes = resolveMaxBodySize(configuredMaxBytes);
   return new Promise<Buffer | null>((resolve, reject) => {
     const chunks: Buffer[] = [];
+    let totalSize = 0;
+    let settled = false;
 
     req.on('data', (chunk: Buffer) => {
-      chunks.push(chunk);
+      if (settled) return;
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (totalSize + buffer.length > maxBytes) {
+        settled = true;
+        chunks.length = 0;
+        reject(createPayloadTooLargeError());
+        // Continue draining without retaining data so the response can be sent
+        // without leaving the request stream paused.
+        try {
+          (req as IncomingMessage & { resume?: () => void }).resume?.();
+        } catch {
+          // A stream that cannot resume has already been rejected; do not retain more chunks.
+        }
+        return;
+      }
+      totalSize += buffer.length;
+      chunks.push(buffer);
     });
 
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       resolve(chunks.length === 0 ? null : Buffer.concat(chunks));
     });
 
     req.on('error', (error: Error) => {
+      if (settled) return;
+      settled = true;
       reject(error);
+    });
+
+    req.on('aborted', () => {
+      if (settled) return;
+      settled = true;
+      chunks.length = 0;
+      reject(ErrorFactory.createGeneralError('Request body stream aborted'));
     });
   });
 }
@@ -185,7 +253,7 @@ export async function handleFargateRequest(
   res: ServerResponse
 ): Promise<void> {
   try {
-    const body = await readIncomingMessageBody(req);
+    const body = await readIncomingMessageBody(req, resolveMaxBodySize(config.maxBodySize));
 
     try {
       await config.handler(req, res, body);
@@ -198,8 +266,17 @@ export async function handleFargateRequest(
       }
     }
   } catch (error: unknown) {
-    Logger.error('Error reading request body', error);
     const err = normalizeError(error);
+    if ((error as { statusCode?: unknown })?.statusCode === 413) {
+      logger?.warn('Request body exceeded configured maximum size');
+      if (res.headersSent === false) {
+        res.statusCode = 413;
+        res.end('Payload Too Large');
+      }
+      return;
+    }
+
+    Logger.error('Error reading request body', error);
     logger?.error('Request error', err);
     if (res.headersSent === false) {
       res.statusCode = 500;

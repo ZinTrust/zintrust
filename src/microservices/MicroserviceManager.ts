@@ -175,7 +175,7 @@ const registerService = (config: MicroserviceConfig): MicroserviceConfig => {
   const healthCheckUrl =
     typeof config.healthCheck === 'string'
       ? config.healthCheck
-      : config.healthCheckUrl ?? '/health';
+      : (config.healthCheckUrl ?? '/health');
 
   const serviceConfig: MicroserviceConfig = {
     ...config,
@@ -315,7 +315,7 @@ const callService = async (
   const method = (callOptions.method ?? 'GET').toUpperCase();
 
   const url = `${resolveServiceBaseUrl(service)}${pathValue}`;
-  validateUrl(url);
+  validateUrl(url, Env.get('MICROSERVICE_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(','));
 
   const controller = new AbortController();
   const timeoutId = createAbortTimeout(callOptions.timeout, controller);
@@ -344,7 +344,7 @@ const checkServiceHealth = async (name: string): Promise<boolean> => {
 
   const healthPath = service.healthCheckUrl ?? '/health';
   const url = `${resolveServiceBaseUrl(service)}${healthPath}`;
-  validateUrl(url);
+  validateUrl(url, Env.get('MICROSERVICE_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(','));
 
   try {
     const response = await globalThis.fetch(url, { method: 'GET' });

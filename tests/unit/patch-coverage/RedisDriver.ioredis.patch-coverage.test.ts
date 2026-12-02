@@ -33,6 +33,11 @@ describe('patch coverage: RedisDriver ioredis branches', () => {
     }));
 
     const client = {
+      eval: vi
+        .fn()
+        .mockResolvedValueOnce('{"count":1,"resetTime":1900000000000}')
+        .mockResolvedValueOnce('{"count":0,"resetTime":1900000000000}')
+        .mockRejectedValueOnce(new Error('redis unavailable')),
       get: vi
         .fn()
         .mockResolvedValueOnce(JSON.stringify({ hi: true }))
@@ -50,6 +55,21 @@ describe('patch coverage: RedisDriver ioredis branches', () => {
 
     const { RedisDriver } = await import('@/cache/drivers/RedisDriver');
     const driver = RedisDriver.create();
+
+    await expect(driver.consumeRateLimit?.('login', 60_000)).resolves.toEqual({
+      count: 1,
+      resetTime: 1900000000000,
+    });
+    expect(client.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('PSETEX'"),
+      1,
+      expect.stringContaining('login'),
+      '60000'
+    );
+    await expect(driver.consumeRateLimit?.('login', 60_000)).rejects.toThrow(
+      'Invalid atomic rate-limit store response'
+    );
+    await expect(driver.consumeRateLimit?.('login', 60_000)).rejects.toThrow('redis unavailable');
 
     await expect(driver.get('k')).resolves.toEqual({ hi: true });
     await expect(driver.get('k2')).resolves.toBeNull();

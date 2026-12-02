@@ -12,6 +12,7 @@ export {
   createSign,
   createVerify,
   generateKeyPairSync,
+  hkdfSync,
   pbkdf2,
   pbkdf2Sync,
   randomBytes,

@@ -30,6 +30,10 @@ jobs:
       }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      laravel_mcp_changed: ${{ contains(format(',{0},', steps.changed_packages.outputs.changed_package_dirs), ',laravel-to-zintrust,') }}
+      laravel_mcp_version: ${{ steps.mcp_release.outputs.version }}
+      release_sha: ${{ steps.mcp_release.outputs.sha }}
     env:
       HUSKY: 0
 
@@ -38,6 +42,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           token: ${{ secrets.RELEASE_PR_TOKEN }}
 
       - name: Setup Node
@@ -148,6 +153,12 @@ jobs:
         run: |
           npm run release:sync-versions
 
+      - name: Record Laravel MCP release
+        id: mcp_release
+        run: |
+          echo "version=$(node -p "require('./packages/laravel-to-zintrust/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Detect publishable packages
         id: publishable_packages
         run: node scripts/ci/publishable-packages.mjs --changed "${{ steps.changed_packages.outputs.changed_package_dirs }}"
@@ -242,3 +253,19 @@ jobs:
           git push origin --tags
 
           gh release view v$V >/dev/null 2>&1 || gh release create v$V --title "v$V" --generate-notes
+
+  publish_laravel_mcp:
+    needs: publish
+    if: >-
+      ${{
+        needs.publish.outputs.laravel_mcp_changed == 'true' &&
+        github.ref == 'refs/heads/master' &&
+        (github.event_name == 'workflow_run' || inputs.dry_run != 'true')
+      }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish-mcp.yml
+    with:
+      release_sha: ${{ needs.publish.outputs.release_sha }}
+      version: ${{ needs.publish.outputs.laravel_mcp_version }}

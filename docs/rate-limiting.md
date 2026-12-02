@@ -6,6 +6,25 @@ ZinTrust includes a built-in, zero-dependency Rate Limiter to protect your appli
 
 The `RateLimiter` middleware uses a simple fixed-window counter to limit the number of requests a client can make within a specified time window.
 
+The built-in `authRateLimit` applies independent IP and hashed, normalized email
+limits. A combined `email:ip` key alone would not stop a single account being
+attacked from many IPs. Apply body parsing before this limiter so the submitted
+email is available. Custom identity fields can use `accountKeyGenerator`.
+
+Redis drivers that implement `consumeRateLimit` increment the count and set its
+fixed-window expiration in one atomic Lua script. Redis errors propagate rather
+than granting an attempt. The bundled ioredis transport and `@zintrust/cache-redis`
+support this operation. Redis TCP fallback and cache backends without this
+capability use approximate GET/SET counters and emit a warning; do not rely on
+them for strict distributed brute-force protection. KV is eventually consistent;
+a process-local lock cannot make it a distributed atomic limiter.
+
+The default memory store is atomic within one process, not shared between Node
+workers or Cloudflare Worker isolates. Select a shared atomic Redis store for
+distributed enforcement. `TRUST_PROXY=true` emits a warning because it trusts
+forwarded IPs from any peer. Prefer `TRUSTED_PROXIES` with explicit peer addresses,
+and make sure the ingress replaces or correctly appends forwarded headers.
+
 ## Usage
 
 ### Global Rate Limiting

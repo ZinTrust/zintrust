@@ -1,5 +1,5 @@
 import type { ICsrfTokenManager } from '@/security/CsrfTokenManager';
-import { CsrfTokenManager } from '@/security/CsrfTokenManager';
+import { csrfTokensEqual, CsrfTokenManager } from '@/security/CsrfTokenManager';
 import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +8,12 @@ describe('CsrfTokenManager', () => {
 
   beforeEach(() => {
     csrfManager = CsrfTokenManager.create({ store: 'memory' });
+  });
+
+  it('compares double-submit tokens correctly for equal and unequal values', () => {
+    expect(csrfTokensEqual('same-token', 'same-token')).toBe(true);
+    expect(csrfTokensEqual('same-token', 'other-token')).toBe(false);
+    expect(csrfTokensEqual('short', 'longer')).toBe(false);
   });
 
   it('should generate a token for a session', async () => {

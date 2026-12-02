@@ -71,6 +71,13 @@ const getIssuedString = (issued: unknown, key: string): string | undefined => {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 };
 
+const regenerateSessionIfAvailable = async (res: IResponse): Promise<void> => {
+  const regenerateSessionId = res.locals?.['regenerateSessionId'];
+  if (typeof regenerateSessionId === 'function') {
+    await (regenerateSessionId as () => Promise<string>)();
+  }
+};
+
 const isLoginFlowUnauthorizedFailure = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null) {
     return false;
@@ -183,6 +190,7 @@ async function login(req: IRequest, res: IResponse): Promise<void> {
       getIssuedString(result.issued, 'deviceId') ?? getClaimString(result.verified.claims, 'deviceId');
     const deviceSecret = getIssuedString(result.issued, 'deviceSecret');
     const token = getIssuedToken(result.issued);
+    await regenerateSessionIfAvailable(res);
 
     Logger.info('AuthController.login: successful login', {
       userId: subject,

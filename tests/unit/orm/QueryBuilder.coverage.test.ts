@@ -119,10 +119,14 @@ describe('QueryBuilder (coverage)', () => {
     await expect(sqlServer.insertIfAbsent({ reference: 'ref-3' })).rejects.toThrow(
       /not supported/i
     );
-    await expect(QueryBuilder.create('', { execute } as any).insertIfAbsent({ ref: 'ref' }))
-      .rejects.toThrow(/INSERT requires a table name/i);
-    await expect(QueryBuilder.create('', { execute } as any).where('id', '=', 1).update({ id: 2 }))
-      .rejects.toThrow(/UPDATE requires a table name/i);
+    await expect(
+      QueryBuilder.create('', { execute } as any).insertIfAbsent({ ref: 'ref' })
+    ).rejects.toThrow(/INSERT requires a table name/i);
+    await expect(
+      QueryBuilder.create('', { execute } as any)
+        .where('id', '=', 1)
+        .update({ id: 2 })
+    ).rejects.toThrow(/UPDATE requires a table name/i);
     await expect(
       QueryBuilder.create('accounts', { execute } as any)
         .where('id', '=', 1)
@@ -131,6 +135,78 @@ describe('QueryBuilder (coverage)', () => {
     await expect(
       QueryBuilder.create('accounts', { execute } as any).increment('balance', 1)
     ).rejects.toThrow(/at least one WHERE/i);
+  });
+
+  it('compiles atomic upserts for supported database dialects with bound values', async () => {
+    const execute = vi.fn().mockResolvedValue({ rowCount: 1, rows: [], lastInsertId: null });
+    const values = { jti: 'credential-key', sub: 'user-1' };
+
+    const mysql = QueryBuilder.create('revocations', { execute, getType: () => 'mysql' } as any);
+    await mysql.upsert(values, ['jti']);
+    expect(execute.mock.calls[0]).toEqual([
+      'INSERT INTO `revocations` (`jti`, `sub`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `sub` = VALUES(`sub`)',
+      ['credential-key', 'user-1'],
+      false,
+    ]);
+
+    await Promise.all(
+      [
+        ['postgresql', 'ON CONFLICT ("jti") DO UPDATE SET "sub" = excluded."sub"'],
+        ['sqlite', 'ON CONFLICT ("jti") DO UPDATE SET "sub" = excluded."sub"'],
+        ['d1', 'ON CONFLICT ("jti") DO UPDATE SET "sub" = excluded."sub"'],
+        ['d1-remote', 'ON CONFLICT ("jti") DO UPDATE SET "sub" = excluded."sub"'],
+      ].map(async ([dialect, expected]) => {
+        const dialectExecute = vi
+          .fn()
+          .mockResolvedValue({ rowCount: 1, rows: [], lastInsertId: null });
+        const builder = QueryBuilder.create('revocations', {
+          execute: dialectExecute,
+          getType: () => dialect,
+        } as any);
+        await builder.upsert(values, ['jti']);
+        expect(dialectExecute.mock.calls[0]?.[0]).toContain(expected);
+      })
+    );
+
+    const sqlServer = QueryBuilder.create('revocations', {
+      execute,
+      getType: () => 'sqlserver',
+    } as any);
+    await sqlServer.upsert(values, ['jti']);
+    expect(execute.mock.calls.at(-1)?.[0]).toContain(
+      'MERGE INTO [revocations] WITH (HOLDLOCK) AS target'
+    );
+    expect(execute.mock.calls.at(-1)?.[0]).toContain('target.[jti] = source.[v1]');
+    expect(execute.mock.calls.at(-1)?.[1]).toEqual(['credential-key', 'user-1']);
+  });
+
+  it('rejects unsafe and incomplete upsert conflict identifiers', async () => {
+    const execute = vi.fn().mockResolvedValue({ rowCount: 1, rows: [], lastInsertId: null });
+    const builder = QueryBuilder.create('revocations', { execute, getType: () => 'sqlite' } as any);
+
+    await expect(builder.upsert({ jti: 'x' }, [])).rejects.toThrow(/conflict column/i);
+    await expect(builder.upsert({ jti: 'x' }, ['jti; DELETE FROM users'])).rejects.toThrow(
+      /unsafe sql identifier/i
+    );
+    await expect(builder.upsert({ jti: 'x' }, ['sub'])).rejects.toThrow(/must be present/i);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('preserves the existing id on conflict for every supported upsert dialect', async () => {
+    await Promise.all(
+      ['mysql', 'postgresql', 'sqlite', 'd1', 'd1-remote', 'sqlserver'].map(async (dialect) => {
+        const execute = vi.fn().mockResolvedValue({ rowCount: 1, rows: [], lastInsertId: null });
+        const builder = QueryBuilder.create('revocations', {
+          execute,
+          getType: () => dialect,
+        } as any);
+        await builder.upsert({ id: 'new-id', jti: 'same-token', sub: 'updated' }, ['jti']);
+        const sql = String(execute.mock.calls[0]?.[0]);
+        const updateClause = sql.split('UPDATE SET ')[1] ?? sql.split('KEY UPDATE ')[1] ?? '';
+        expect(updateClause).not.toMatch(/(?:target\.)?["`[]id["`\]]\s*=/i);
+        expect(updateClause).toMatch(/sub/i);
+      })
+    );
   });
 
   it('rejects update/delete without where clause', async () => {

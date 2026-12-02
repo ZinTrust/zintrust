@@ -117,6 +117,7 @@ describe('ConnectionManager coverage', () => {
   });
 
   it('creates a new connection when ping fails', async () => {
+    vi.useFakeTimers();
     const { ConnectionManager } = await import('@/orm/ConnectionManager');
     const { DatabaseAdapterRegistry } = await import('@/orm/DatabaseAdapterRegistry');
     const { PostgreSQLAdapter } = await import('@/orm/adapters/PostgreSQLAdapter');
@@ -154,6 +155,7 @@ describe('ConnectionManager coverage', () => {
 
     const conn1 = await instance.getConnection('default');
     pingFailures = 1;
+    await vi.advanceTimersByTimeAsync(30_001);
     const conn2 = await instance.getConnection('default');
 
     expect(conn2).not.toBe(conn1);

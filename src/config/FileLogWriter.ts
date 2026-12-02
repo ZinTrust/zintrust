@@ -1,3 +1,4 @@
+/* eslint-disable no-await-in-loop -- Backpressure and rollover require ordered stream operations. */
 /**
  * FileLogWriter (Node.js only)
  *
@@ -9,10 +10,54 @@ import { ensureDirSafe } from '@common/index';
 import { Env } from '@config/env';
 import * as fs from '@node-singletons/fs';
 import * as path from '@node-singletons/path';
+import { emitWarning } from '@node-singletons/process';
 
-// Write stream cache to avoid recreating streams
-const streamCache = new Map<string, fs.WriteStream>();
-const pendingWrites = new Map<string, string[]>();
+const MAX_PENDING_BYTES = 1024 * 1024;
+const MAX_PENDING_WRITES = 4096;
+const pendingWrites: Array<{ file: string; content: string; bytes: number }> = [];
+let pendingBytes = 0;
+let droppedWrites = 0;
+let lastError: string | undefined;
+let activeStream: fs.WriteStream | undefined;
+let activeFile: string | undefined;
+let running: Promise<void> | undefined;
+let flushRequested = false;
+let ioStream: fs.WriteStream | undefined;
+let completeIO: ((error?: Error | null) => void) | undefined;
+let resumeIO: (() => void) | undefined;
+let nextErrorReportAt = 0;
+
+// Process warnings bypass Logger; rate limiting also bounds stderr pressure during sink failures.
+const formatError = (error: unknown): string => {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  if (error === undefined || error === null) return 'File log write failed';
+  if (typeof error === 'symbol') return error.description ?? 'File log write failed (symbol)';
+  if (typeof error === 'number' || typeof error === 'boolean' || typeof error === 'bigint') {
+    return `${error}`;
+  }
+  if (typeof error === 'function') return 'File log write failed (function)';
+  try {
+    return JSON.stringify(error) ?? 'File log write failed (object)';
+  } catch {
+    return 'File log write failed (object)';
+  }
+};
+
+const reportError = (error: unknown): void => {
+  lastError = formatError(error);
+  const now = Date.now();
+  if (isWorkersRuntime() || now < nextErrorReportAt) return;
+  nextErrorReportAt = now + 60_000;
+  try {
+    emitWarning(`File logging failed: ${lastError}`, {
+      type: 'ZinTrustFileLogWarning',
+      code: 'ZINTRUST_FILE_LOG_WRITE_FAILED',
+    });
+  } catch {
+    // Failure reporting must never throw into application logging.
+  }
+};
 
 // Per-process guards so the per-line sync filesystem scans only happen occasionally.
 const MAINTENANCE_INTERVAL_MS = 60_000;
@@ -43,8 +88,8 @@ const appendFileSafe = (logFile: string, content: string): void => {
   try {
     // Some tests/mock environments provide only appendFileSync (no streams).
     fs.appendFileSync(logFile, content);
-  } catch {
-    // best-effort
+  } catch (error) {
+    reportError(error);
   }
 };
 
@@ -60,8 +105,8 @@ const ensureDirSafeBestEffort = (dirPath: string): void => {
 
   try {
     fs.mkdirSync(dirPath, { recursive: true });
-  } catch {
-    // best-effort
+  } catch (error) {
+    reportError(error);
   }
 };
 
@@ -91,7 +136,8 @@ const isOlderThanCutoffByMtime = (fullPath: string, cutoff: number): boolean => 
   try {
     const stat = fs.statSync(fullPath);
     return stat.mtime.getTime() < cutoff;
-  } catch {
+  } catch (error) {
+    reportError(error);
     return false;
   }
 };
@@ -99,8 +145,8 @@ const isOlderThanCutoffByMtime = (fullPath: string, cutoff: number): boolean => 
 const safeUnlink = (fullPath: string): void => {
   try {
     fs.unlinkSync(fullPath);
-  } catch {
-    // best-effort
+  } catch (error) {
+    reportError(error);
   }
 };
 
@@ -108,7 +154,8 @@ const readDirSafe = (dirPath: string): string[] => {
   try {
     const entries = fs.readdirSync(dirPath);
     return Array.isArray(entries) ? entries : [];
-  } catch {
+  } catch (error) {
+    reportError(error);
     return [];
   }
 };
@@ -194,8 +241,8 @@ const getFileSizesTotal = (
       const stat = fs.statSync(file.path);
       sizes.push({ path: file.path, size: stat.size });
       total += stat.size;
-    } catch {
-      // ignore
+    } catch (error) {
+      reportError(error);
     }
   }
 
@@ -237,6 +284,7 @@ const enforceMaxTotalSizePolicy = (
  * Returns an array of deleted file paths for auditing/tests.
  */
 export const cleanOnce = (options?: CleanOnceOptions): string[] => {
+  if (isWorkersRuntime()) return [];
   const cwd = getCwdSafe();
   if (cwd === '') return [];
 
@@ -269,68 +317,128 @@ const rotateIfNeeded = (logFile: string, maxSizeBytes: number): void => {
     const stat = fs.statSync(logFile);
     if (stat.size <= maxSizeBytes) return;
 
-    // Close and clear existing stream before rotation
-    const stream = streamCache.get(logFile);
-    if (stream !== undefined) {
-      stream.end();
-      streamCache.delete(logFile);
-    }
-
     const ext = '.log';
     const base = logFile.endsWith(ext) ? logFile.slice(0, -ext.length) : logFile;
     const rotated = `${base}-${Date.now()}${ext}`;
     fs.renameSync(logFile, rotated);
-  } catch {
-    // best-effort
+  } catch (error) {
+    reportError(error);
   }
+};
+
+const closeStream = async (): Promise<void> => {
+  const stream = activeStream;
+  activeStream = undefined;
+  activeFile = undefined;
+  if (stream === undefined || stream.destroyed) return;
+  await new Promise<void>((resolve) => {
+    ioStream = stream;
+    completeIO = () => resolve();
+    stream.end(resolve);
+  });
+  completeIO = undefined;
+  ioStream = undefined;
 };
 
 const getOrCreateStream = (logFile: string): fs.WriteStream => {
-  let stream = streamCache.get(logFile);
-
-  if (stream === undefined || stream.destroyed) {
-    type CreateWriteStream = (path: fs.PathLike, options: fs.WriteStreamOptions) => fs.WriteStream;
-
-    const createWriteStream = (fs as unknown as { createWriteStream: CreateWriteStream })
-      .createWriteStream;
-
-    stream = createWriteStream(logFile, { flags: 'a', encoding: 'utf-8' });
-
-    // Clean up on error
-    stream.on('error', () => {
-      streamCache.delete(logFile);
-    });
-
-    streamCache.set(logFile, stream);
-  }
-
+  if (activeStream !== undefined && !activeStream.destroyed) return activeStream;
+  const stream = fs.createWriteStream(logFile, {
+    flags: 'a',
+    encoding: 'utf-8',
+    highWaterMark: 64 * 1024,
+  });
+  stream.on('drain', () => resumeIO?.());
+  stream.on('error', (error: Error) => {
+    reportError(error);
+    if (activeStream === stream) {
+      activeStream = undefined;
+      activeFile = undefined;
+    }
+    if (ioStream === stream) completeIO?.(error);
+  });
+  activeStream = stream;
+  activeFile = logFile;
   return stream;
 };
 
-const flushPendingWrites = (logFile: string): void => {
-  const pending = pendingWrites.get(logFile);
-  if (pending === undefined || pending.length === 0) return;
+const writeToStream = async (stream: fs.WriteStream, content: string): Promise<void> => {
+  ioStream = stream;
+  await new Promise<void>((resolve, reject) => {
+    let callbackDone = false;
+    let drained = false;
+    let submitted = false;
+    const finish = (): void => {
+      if (submitted && callbackDone && drained) resolve();
+    };
+    completeIO = (error) => {
+      if (error !== null && error !== undefined) {
+        reject(error);
+        return;
+      }
+      callbackDone = true;
+      finish();
+    };
+    resumeIO = () => {
+      drained = true;
+      finish();
+    };
+    const accepted = stream.write(content, completeIO);
+    drained = drained || accepted !== false;
+    submitted = true;
+    finish();
+  });
+  completeIO = undefined;
+  resumeIO = undefined;
+  ioStream = undefined;
+};
 
-  const lines = pending.join('');
-
-  if (!canUseWriteStreams()) {
-    appendFileSafe(logFile, lines);
-    pendingWrites.delete(logFile);
+const drainWrites = async (): Promise<void> => {
+  if (isWorkersRuntime()) {
+    droppedWrites += pendingWrites.length;
+    pendingWrites.length = 0;
+    pendingBytes = 0;
     return;
   }
-
-  try {
-    const stream = getOrCreateStream(logFile);
-    stream.write(lines, (error: Error | null | undefined) => {
-      if (error !== null && error !== undefined) {
-        // Silent failure for best-effort logging
+  while (pendingWrites.length > 0) {
+    const entry = pendingWrites.shift();
+    if (entry === undefined) break;
+    try {
+      const now = Date.now();
+      if (activeFile !== entry.file || now >= nextRotateAt) {
+        await closeStream();
+        rotateIfNeeded(entry.file, Env.LOG_ROTATION_SIZE);
+        nextRotateAt = now + MAINTENANCE_INTERVAL_MS;
       }
-    });
-  } catch {
-    appendFileSafe(logFile, lines);
+      await writeToStream(getOrCreateStream(entry.file), entry.content);
+    } catch (error) {
+      reportError(error);
+      droppedWrites++;
+      activeStream?.destroy();
+      activeStream = undefined;
+      activeFile = undefined;
+    } finally {
+      completeIO = undefined;
+      resumeIO = undefined;
+      ioStream = undefined;
+      pendingBytes -= entry.bytes;
+    }
   }
+};
 
-  pendingWrites.delete(logFile);
+const scheduleWrites = (): void => {
+  if (running !== undefined) return;
+  running = Promise.resolve()
+    .then(async () => {
+      do {
+        await drainWrites();
+        if (flushRequested) await closeStream();
+      } while (pendingWrites.length > 0);
+      flushRequested = false;
+    })
+    .finally(() => {
+      running = undefined;
+      if (pendingWrites.length > 0) scheduleWrites();
+    });
 };
 
 export const FileLogWriter = Object.freeze({
@@ -349,30 +457,31 @@ export const FileLogWriter = Object.freeze({
     const dateStr = getDateStr(new Date(now));
     const logFile = path.join(logsDir, `app-${dateStr}.log`);
 
-    // Stat/rotation checks are relatively expensive; run them at most once per interval.
-    if (now >= nextRotateAt) {
-      rotateIfNeeded(logFile, Env.LOG_ROTATION_SIZE);
-      nextRotateAt = now + MAINTENANCE_INTERVAL_MS;
-    }
-
     // In test environments we sometimes mock @node-singletons/fs without stream APIs.
     // Fall back to synchronous append to avoid runtime crashes.
     if (!canUseWriteStreams()) {
+      if (now >= nextRotateAt) {
+        rotateIfNeeded(logFile, Env.LOG_ROTATION_SIZE);
+        nextRotateAt = now + MAINTENANCE_INTERVAL_MS;
+      }
       appendFileSafe(logFile, `${line}\n`);
       maybeCleanupOldLogs(logsDir, now);
       return true;
     }
 
     try {
-      // Buffer writes for async processing
-      const pending = pendingWrites.get(logFile) ?? [];
-      pending.push(`${line}\n`);
-      pendingWrites.set(logFile, pending);
-
-      // Flush on next tick to batch multiple rapid writes
-      process.nextTick(() => flushPendingWrites(logFile));
-    } catch {
-      // best-effort
+      // Three bytes per UTF-16 code unit bounds UTF-8 bytes without allocating a second copy.
+      const bytes = (line.length + 1) * 3;
+      if (pendingBytes + bytes > MAX_PENDING_BYTES || pendingWrites.length >= MAX_PENDING_WRITES) {
+        droppedWrites++;
+        reportError('File log queue capacity exceeded');
+        return false;
+      }
+      pendingBytes += bytes;
+      pendingWrites.push({ file: logFile, content: `${line}\n`, bytes });
+      scheduleWrites();
+    } catch (error) {
+      reportError(error);
       return false;
     }
 
@@ -381,14 +490,14 @@ export const FileLogWriter = Object.freeze({
   },
 
   // Flush all streams (for graceful shutdown)
-  flush(): void {
-    for (const [logFile, stream] of streamCache.entries()) {
-      flushPendingWrites(logFile);
-      stream.end();
-    }
-    streamCache.clear();
-    pendingWrites.clear();
+  flush(): Promise<void> | void {
+    if (isWorkersRuntime()) return;
+    flushRequested = true;
+    scheduleWrites();
+    return running;
   },
+
+  getStatus: () => ({ pendingBytes, droppedWrites, lastError }),
 });
 
 export default FileLogWriter;

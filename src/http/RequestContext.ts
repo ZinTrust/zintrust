@@ -1,4 +1,5 @@
 import { generateUuid } from '@/common/utility';
+import { Logger } from '@config/logger';
 import type { IRequest } from '@http/Request';
 
 export interface IRequestContext {
@@ -20,39 +21,32 @@ type StoreApi = {
 };
 
 const createFallbackStorage = (): StoreApi => {
-  let store: IRequestContext | undefined;
-
-  const restore = (prev: IRequestContext | undefined): void => {
-    store = prev;
-  };
-
   return {
-    run<T>(ctx: IRequestContext, callback: () => T): T {
-      const prev = store;
-      store = ctx;
-      try {
-        const result = callback();
-        if (result instanceof Promise) {
-          return result.finally(() => {
-            restore(prev);
-          }) as T;
-        }
-        restore(prev);
-        return result;
-      } catch (error) {
-        restore(prev);
-        throw error;
-      }
+    run<T>(_ctx: IRequestContext, callback: () => T): T {
+      // A process-global fallback cannot safely preserve ambient state across async
+      // request chains. Callers must use the request-scoped context in this runtime.
+      return callback();
     },
 
     getStore(): IRequestContext | undefined {
-      return store;
+      return undefined;
     },
   };
 };
 
 let syncStorage: StoreApi = createFallbackStorage();
 let storageReady = false;
+let usingFallbackStorage = false;
+let fallbackWarningEmitted = false;
+
+const warnWhenFallbackIsUsed = (): void => {
+  if (storageReady && usingFallbackStorage && fallbackWarningEmitted === false) {
+    fallbackWarningEmitted = true;
+    Logger.warn(
+      'RequestContext async storage is unavailable; ambient context is disabled, use request-scoped context instead.'
+    );
+  }
+};
 
 const resolveStorage = async (): Promise<StoreApi> => {
   try {
@@ -61,6 +55,7 @@ const resolveStorage = async (): Promise<StoreApi> => {
     };
     return new mod.AsyncLocalStorage();
   } catch {
+    usingFallbackStorage = true;
     return createFallbackStorage();
   }
 };
@@ -138,15 +133,18 @@ export const RequestContext = Object.freeze({
     if (storageReady === false) {
       await STORAGE_PROMISE;
     }
+    warnWhenFallbackIsUsed();
     return syncStorage.run(context, callback);
   },
 
   async current(): Promise<IRequestContext | undefined> {
     const storage = await STORAGE_PROMISE;
+    warnWhenFallbackIsUsed();
     return storage.getStore();
   },
 
   peek(): IRequestContext | undefined {
+    warnWhenFallbackIsUsed();
     return syncStorage.getStore();
   },
 

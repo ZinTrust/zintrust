@@ -62,9 +62,7 @@ await Message.query().whereNotIn('status', ['spam', 'blocked']).get();
 `MATCH` / `NOT MATCH` are allow-listed for sqlite-family dialects (`sqlite`, `d1`, `d1-remote`). The FTS query string is bound as a parameter — QueryBuilder does not concatenate it into SQL.
 
 ```typescript
-const hits = await MessageSearchDoc.where('body', 'match', '"hello" AND "world"')
-  .limit(100)
-  .get();
+const hits = await MessageSearchDoc.where('body', 'match', '"hello" AND "world"').limit(100).get();
 
 const same = await MessageSearchDoc.whereMatch('body', '"hello" AND "world"').limit(100).get();
 const excluded = await MessageSearchDoc.whereNotMatch('body', '"spam"').get();
@@ -284,11 +282,11 @@ WHERE "rn" = 1
 
 Options:
 
-| Option | Description |
-| --- | --- |
-| `partitionBy` | First argument: string or string[] of partition columns |
-| `orderBy` | Required list of `[column, 'ASC' \| 'DESC']` for the window |
-| `alias` | Optional window alias (default `rn`) |
+| Option        | Description                                                 |
+| ------------- | ----------------------------------------------------------- |
+| `partitionBy` | First argument: string or string[] of partition columns     |
+| `orderBy`     | Required list of `[column, 'ASC' \| 'DESC']` for the window |
+| `alias`       | Optional window alias (default `rn`)                        |
 
 Outer `orderBy` / `limit` / `offset` apply **outside** the window wrap (after `rn = 1`).
 
@@ -368,6 +366,25 @@ await User.query().where('id', '=', id).update({ name: 'Grace' });
 await User.query().where('id', '=', id).delete();
 ```
 
+### Atomic upsert
+
+```typescript
+await db
+  .table('sessions')
+  .upsert({ session_key: 'session-123', expires_at_ms: Date.now() + 60_000 }, ['session_key']);
+```
+
+`upsert(values, conflictColumns): Promise<InsertResult>` inserts or updates one
+record in one native SQL statement, without an existence SELECT. The conflict
+columns must be present in `values` and backed by a unique constraint.
+Updates preserve the existing `id` and conflict-column values.
+
+Supported dialects are MySQL (`ON DUPLICATE KEY UPDATE`), PostgreSQL/SQLite/D1
+(`ON CONFLICT DO UPDATE`), and SQL Server (`MERGE WITH (HOLDLOCK)`). MySQL reacts
+to any unique-key conflict, not a named conflict target; design other unique
+constraints accordingly. This write API does not hydrate a model or fetch the
+existing row's ID after an update.
+
 ## RETURNING clause (INSERT / UPDATE / DELETE)
 
 The QueryBuilder supports a `.return()` method to request specific columns back from mutating statements. This uses the native `RETURNING` clause supported by SQLite/D1, PostgreSQL, MySQL 8.0+, and SQL Server (via `OUTPUT` clause).
@@ -390,10 +407,7 @@ const { rowCount, rows } = await User.query()
   .insert({ email: 'x@y.com', google2fa_ts: 0 });
 
 // DELETE with RETURNING
-const { rowCount, rows } = await User.query()
-  .where('id', '=', userId)
-  .return('id')
-  .delete();
+const { rowCount, rows } = await User.query().where('id', '=', userId).return('id').delete();
 ```
 
 ### Multiple Columns
@@ -416,9 +430,7 @@ const user = await User.find(userId);
 user.google2fa_ts = nextTimeStep;
 
 // Model.save() can leverage RETURNING to refresh the instance
-await user.query()
-  .return(['id', 'google2fa_ts', 'updated_at'])
-  .update(user.getDirtyAttributes());
+await user.query().return(['id', 'google2fa_ts', 'updated_at']).update(user.getDirtyAttributes());
 
 // Or use the proposed Model.save() enhancement (when available):
 // await user.save({ returning: ['id', 'google2fa_ts', 'updated_at'] });
@@ -426,12 +438,12 @@ await user.query()
 
 ### Dialect Support
 
-| Dialect | Support | Notes |
-|---------|---------|-------|
+| Dialect         | Support               | Notes                                                     |
+| --------------- | --------------------- | --------------------------------------------------------- |
 | **D1 / SQLite** | ✅ Native `RETURNING` | Requires SQLite 3.35+ / D1 compatibility_date 2023-08-01+ |
-| **PostgreSQL** | ✅ Native `RETURNING` | Full support |
-| **MySQL 8.0+** | ✅ Native `RETURNING` | Requires MySQL 8.0.20+ |
-| **SQL Server** | ⚠️ `OUTPUT` clause | Different syntax, adapter handles translation |
+| **PostgreSQL**  | ✅ Native `RETURNING` | Full support                                              |
+| **MySQL 8.0+**  | ✅ Native `RETURNING` | Requires MySQL 8.0.20+                                    |
+| **SQL Server**  | ⚠️ `OUTPUT` clause    | Different syntax, adapter handles translation             |
 
 ### Important Notes
 
@@ -442,7 +454,7 @@ await user.query()
     .where('google2fa_ts', '=', expectedTs) // CAS check
     .return('id')
     .update({ google2fa_ts: newTs });
-  
+
   if (result.rowCount === 0) {
     throw new Error('CAS failed: concurrent modification detected');
   }
@@ -472,15 +484,15 @@ qb.getWhereClauses(); // flattened simple where clauses (groups/exists omitted f
 
 ## Product pattern cheat sheet
 
-| Need | API |
-| --- | --- |
-| Hide / exclude related rows | `whereNotExists` + `whereColumn` + `from` |
-| FTS5 search (SQLite / D1) | `whereMatch` / `where(..., 'match', ...)` |
-| Pinned / multi-key join | `join(table, (on) => on.on(…).on(…))` |
-| Counts per parent | `select('parent_id', 'COUNT(*) AS n').groupBy('parent_id')` |
-| Latest row per group | `latestPer(partition, { orderBy: […] })` |
-| Admin list filtered on joined columns | joins + `paginate` (`COUNT(DISTINCT …)`) |
-| Case/trim-insensitive email lookup | `whereNormalized` |
+| Need                                  | API                                                         |
+| ------------------------------------- | ----------------------------------------------------------- |
+| Hide / exclude related rows           | `whereNotExists` + `whereColumn` + `from`                   |
+| FTS5 search (SQLite / D1)             | `whereMatch` / `where(..., 'match', ...)`                   |
+| Pinned / multi-key join               | `join(table, (on) => on.on(…).on(…))`                       |
+| Counts per parent                     | `select('parent_id', 'COUNT(*) AS n').groupBy('parent_id')` |
+| Latest row per group                  | `latestPer(partition, { orderBy: […] })`                    |
+| Admin list filtered on joined columns | joins + `paginate` (`COUNT(DISTINCT …)`)                    |
+| Case/trim-insensitive email lookup    | `whereNormalized`                                           |
 
 ## Related docs
 
