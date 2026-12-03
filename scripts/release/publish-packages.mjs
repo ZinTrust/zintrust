@@ -178,9 +178,7 @@ function printHelp() {
   process.stdout.write('  --dry-run                   Build and pack without publishing to npm\n');
   process.stdout.write('  --tag <tag>                 Publish with a custom npm dist-tag\n');
   process.stdout.write('  --only-unpublished          Skip packages that already exist on npm\n');
-  process.stdout.write(
-    '  --verify-core-on-npm        Use the published core version from npm\n'
-  );
+  process.stdout.write('  --verify-core-on-npm        Use the published core version from npm\n');
   process.stdout.write('  --continue-on-error         Continue after a package publish failure\n');
   process.stdout.write(
     '  --no-fail                   Exit zero even when publish failures are reported\n'
@@ -437,20 +435,22 @@ function getPublishedVersion(packageName) {
   throw new Error(`npm view failed for ${packageName}: ${flattenForTableCell(combined).trim()}`);
 }
 
-async function resolvePublishedCoreVersion(
-  localCoreVersion,
-  { attempts = 1, delayMs = 0 } = {}
-) {
+async function resolvePublishedCoreVersion(localCoreVersion, { attempts = 1, delayMs = 0 } = {}) {
   // Dry runs validate packaging without relying on registry state.
   if (isDryRun) return localCoreVersion;
 
+  let latestPublishedCoreVersion;
+
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const publishedVersion = onlyUnpublished
-      ? (isPublishedOnNpm({ packageName: '@zintrust/core', version: localCoreVersion })
-          ? localCoreVersion
-          : undefined)
-      : getPublishedVersion('@zintrust/core');
-    if (publishedVersion) {
+    const localVersionIsPublished =
+      onlyUnpublished &&
+      isPublishedOnNpm({ packageName: '@zintrust/core', version: localCoreVersion });
+    if (localVersionIsPublished) return localCoreVersion;
+
+    const publishedVersion = getPublishedVersion('@zintrust/core');
+    if (onlyUnpublished) {
+      if (publishedVersion) latestPublishedCoreVersion = publishedVersion;
+    } else if (publishedVersion) {
       if (publishedVersion !== localCoreVersion) {
         process.stdout.write(
           `Using published @zintrust/core@${publishedVersion} instead of local version ${localCoreVersion}\n`
@@ -460,16 +460,26 @@ async function resolvePublishedCoreVersion(
     }
 
     if (attempt < attempts) {
+      const currentVersionMessage = latestPublishedCoreVersion
+        ? `; current npm version is @zintrust/core@${latestPublishedCoreVersion}`
+        : '';
       process.stdout.write(
-        `@zintrust/core is not visible on npm yet; retrying in ${Math.round(delayMs / 1000)}s (${attempt}/${attempts})\n`
+        `@zintrust/core@${localCoreVersion} is not visible on npm yet${currentVersionMessage}; retrying in ${Math.round(delayMs / 1000)}s (${attempt}/${attempts})\n`
       );
       publishedVersionCache.delete('@zintrust/core');
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
 
+  if (latestPublishedCoreVersion) {
+    process.stdout.write(
+      `Using currently published @zintrust/core@${latestPublishedCoreVersion} because local version ${localCoreVersion} is not visible on npm\n`
+    );
+    return latestPublishedCoreVersion;
+  }
+
   throw new Error(
-    `@zintrust/core is not published on npm (local version: ${localCoreVersion})`
+    `@zintrust/core has no visible published version on npm (local version: ${localCoreVersion})`
   );
 }
 
