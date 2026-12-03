@@ -17,9 +17,7 @@ type JsonRpcResponse = {
 
 const parseResponse = async (res: Response): Promise<JsonRpcResponse> => {
 	const body = await res.text();
-	const dataLine = body
-		.split('\n')
-		.find((line) => line.startsWith('data: '));
+	const dataLine = body.split('\n').find((line) => line.startsWith('data: '));
 	return JSON.parse(dataLine ? dataLine.slice('data: '.length) : body) as JsonRpcResponse;
 };
 
@@ -34,6 +32,32 @@ const callMcp = async (method: string, params: Record<string, unknown> = {}): Pr
 
 const callTool = (name: string, args: Record<string, unknown>): Promise<JsonRpcResponse> =>
 	callMcp('tools/call', { name, arguments: args });
+
+describe('MCP logos', () => {
+	it('serves the standard ZinTrust logo in SVG and PNG formats', async () => {
+		const svg = await SELF.fetch('https://mcp.zintrust.com/logo.svg');
+		expect(svg.status).toBe(200);
+		expect(svg.headers.get('content-type')).toContain('image/svg+xml');
+		expect(await svg.text()).toContain('ellipse cx="50" cy="50" rx="18" ry="40"');
+
+		const png = await SELF.fetch('https://mcp.zintrust.com/logo.png');
+		expect(png.status).toBe(200);
+		expect(png.headers.get('content-type')).toContain('image/png');
+		expect([...new Uint8Array(await png.arrayBuffer()).slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+	});
+
+	it('serves the Laravel-to-ZinTrust logo in SVG and PNG formats', async () => {
+		const svg = await SELF.fetch('https://mcp.zintrust.com/mcp-laravel-to-zintrust.svg');
+		expect(svg.status).toBe(200);
+		expect(svg.headers.get('content-type')).toContain('image/svg+xml');
+		expect(await svg.text()).toContain('Laravel to ZinTrust Converging Routes');
+
+		const png = await SELF.fetch('https://mcp.zintrust.com/mcp-laravel-to-zintrust.png');
+		expect(png.status).toBe(200);
+		expect(png.headers.get('content-type')).toContain('image/png');
+		expect([...new Uint8Array(await png.arrayBuffer()).slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+	});
+});
 
 describe('zintrust-mcp worker', () => {
 	afterEach(() => {
@@ -104,9 +128,7 @@ describe('zintrust-mcp worker', () => {
 		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('# Routing', { status: 200 }));
 		const response = await callTool('get_doc_page', { slug: 'routing' });
 		expect(response.result?.content?.[0]?.text).toBe('# Routing');
-		expect(String(fetchSpy.mock.calls[0]?.[0])).toBe(
-			'https://raw.githubusercontent.com/ZinTrust/zintrust/master/docs/routing.md'
-		);
+		expect(String(fetchSpy.mock.calls[0]?.[0])).toBe('https://raw.githubusercontent.com/ZinTrust/zintrust/master/docs/routing.md');
 	});
 
 	it('truncates long doc pages', async () => {

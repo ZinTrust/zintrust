@@ -19,8 +19,13 @@ export const zinUri = (uri: string): string => {
       index = cursor + 1;
       continue;
     }
-    result += '{';
-    index = open + 1;
+    result += uri.slice(open, cursor);
+    index = cursor;
   }
   return result;
 };
+
+export const uriHasParameters = (uri: string): boolean =>
+  zinUri(uri)
+    .split('/')
+    .some((segment) => segment.startsWith(':') && segment.length > 1);

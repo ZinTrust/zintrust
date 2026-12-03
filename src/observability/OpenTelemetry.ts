@@ -25,6 +25,7 @@
  */
 
 import { Env } from '@config/env';
+import { toSafeString } from '@helper/index';
 import { createRequire } from '@node-singletons/module';
 import type { Context, Span } from '@opentelemetry/api';
 
@@ -234,7 +235,7 @@ const endHttpServerSpan = (span: Span, input: EndHttpServerSpanInput): void => {
       // Avoid throwing; represent as a string attribute.
       span.setAttribute(
         'zintrust.error',
-        input.error instanceof Error ? input.error.message : String(input.error)
+        input.error instanceof Error ? input.error.message : toSafeString(input.error)
       );
       span.setStatus({ code: (otel()?.SpanStatusCode ?? fallbackSpanStatusCode).ERROR });
     }

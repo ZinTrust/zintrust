@@ -1,6 +1,7 @@
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 import { ensureProxyEnvLoadedForCwd } from '@cli/commands/ProxyCommandUtils';
 import { Command } from 'commander';
 
@@ -39,7 +40,7 @@ const startWatchMode = async (options: ProxyOptions): Promise<void> => {
           return;
         }
         if (value !== undefined && value !== null) {
-          args.push(flag, String(value));
+          args.push(flag, toSafeString(value));
         }
       }
     });

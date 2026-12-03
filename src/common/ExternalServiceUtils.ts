@@ -6,6 +6,7 @@
 import { SystemTraceBridge } from '@/trace/SystemTraceBridge';
 import { Env } from '@config/env';
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 export {
   parseJsonObjectEnv,
   readWorkersEnvString,
@@ -86,7 +87,10 @@ const bodyToTracePayload = (body: BodyInitLocal | null | undefined): unknown => 
     body instanceof FormData &&
     typeof body.entries === 'function'
   ) {
-    return Array.from(body.entries()).map(([key, value]) => [key, String(value)]);
+    return Array.from(body.entries()).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? value : '[file]',
+    ]);
   }
   return '[stream]';
 };
@@ -113,7 +117,7 @@ const emitTrace = async (
   if (error instanceof Error) {
     traceError = error.message;
   } else if (error !== undefined) {
-    traceError = String(error);
+    traceError = toSafeString(error);
   }
 
   SystemTraceBridge.emitHttpClient({

@@ -8,6 +8,7 @@
  */
 
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 import { XssProtection } from '@security/XssProtection';
 
 const escapeHtml = (str: string): string => XssProtection.escape(str);
@@ -25,7 +26,7 @@ const interpolate = (markdown: string, variables: Record<string, unknown> = {}):
   return markdown.replaceAll(/{{\s*([a-zA-Z0-9_.-]+)\s*}}/g, (_m: string, key: string) => {
     const val = variables[key];
     if (val === undefined || val === null) return '';
-    return String(val);
+    return toSafeString(val);
   });
 };
 

@@ -12,9 +12,25 @@ import {
   isNullish,
   isObject,
   isString,
+  toSafeString,
 } from '@helper/index';
 
 describe('helper type safety', () => {
+  it('converts unknown values without invoking object stringifiers', () => {
+    let calls = 0;
+    const objectValue = {
+      toString: () => {
+        calls += 1;
+        return 'unsafe';
+      },
+    };
+
+    expect(toSafeString(42)).toBe('42');
+    expect(toSafeString(['value', objectValue])).toBe('value,[object Object]');
+    expect(toSafeString(objectValue)).toBe('[object Object]');
+    expect(calls).toBe(0);
+  });
+
   it('narrows string values', () => {
     const value: unknown = 'zintrust';
 

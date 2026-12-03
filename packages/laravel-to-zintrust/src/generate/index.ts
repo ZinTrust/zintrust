@@ -3,6 +3,7 @@ import type { Manifest, ManifestItem } from '../types.js';
 import { preflightTarget, safeTargetPath, writeGenerated, type WriteResult } from './target.js';
 import { renderController, renderJob, renderRoutes, renderSchedule, renderWorker } from './render-apps.js';
 import { renderMigration, renderModel } from './render.js';
+import { uriHasParameters } from '../uri.js';
 
 export interface GenerationResult {
   written: string[];
@@ -90,11 +91,12 @@ const controllerMethods = (manifest: Manifest, item: ManifestItem): string[] => 
     return (item.target.symbol ?? '').toLowerCase().includes(segment.toLowerCase());
   });
   const verbs = routes.map((route) => {
-    const verb = String((route.details as Record<string, unknown> | undefined)?.verb ?? 'GET');
+    const details = route.details;
+    const verb = String(details?.verb ?? 'GET');
     if (verb === 'POST') return 'store';
     if (verb === 'PUT' || verb === 'PATCH') return 'update';
     if (verb === 'DELETE') return 'destroy';
-    return String((route.details as Record<string, unknown> | undefined)?.uri ?? '').includes('{') ? 'show' : 'index';
+    return uriHasParameters(String(details?.uri ?? '')) ? 'show' : 'index';
   });
   return [...new Set(verbs)];
 };

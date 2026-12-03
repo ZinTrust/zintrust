@@ -3,6 +3,7 @@ import { Logger } from '@config/logger';
 import type { IRouter } from '@core-routes/Router';
 import { Router } from '@core-routes/Router';
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 import type { IRequest } from '@http/Request';
 import type { IResponse } from '@http/Response';
 import { SchedulerRuntime } from '@scheduler/SchedulerRuntime';
@@ -126,10 +127,10 @@ const toIncomingHeaders = (req: IRequest): Record<string, string | undefined> =>
 
 const parseRequest = (req: IRequest): ScheduleRpcRequest => {
   const body = getBodyRecord(req);
-  const action = String(body['action'] ?? '')
+  const action = toSafeString(body['action'] ?? '')
     .trim()
     .toLowerCase();
-  const requestId = String(body['requestId'] ?? '').trim();
+  const requestId = toSafeString(body['requestId'] ?? '').trim();
 
   if (requestId.length === 0) {
     throw ErrorFactory.createValidationError('requestId is required');

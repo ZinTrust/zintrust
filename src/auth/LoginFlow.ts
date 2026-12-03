@@ -1,6 +1,6 @@
 import { SystemTraceBridge } from '@/trace/SystemTraceBridge';
 import { ErrorFactory } from '@exceptions/ZintrustError';
-import { isFunction, isNonEmptyString, isObject } from '@helper/index';
+import { isFunction, isNonEmptyString, isObject, toSafeString } from '@helper/index';
 import type { IRequest } from '@http/Request';
 import {
   detectRuntimePlatform,
@@ -324,7 +324,7 @@ const resolveBulletproofUserId = (
   const subjectUserId = isNonEmptyString(verified.subject) ? verified.subject.trim() : undefined;
   const verifiedUserId =
     isObject(verified.user) && verified.user['id'] !== undefined
-      ? String(verified.user['id'])
+      ? toSafeString(verified.user['id'])
       : undefined;
 
   return getContextString(context, 'userId') ?? subjectUserId ?? verifiedUserId;

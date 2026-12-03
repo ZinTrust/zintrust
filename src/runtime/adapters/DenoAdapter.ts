@@ -2,6 +2,7 @@
  * Runtime adapter for Deno
  */
 import Logger from '@config/logger';
+import { toSafeString } from '@helper/index';
 import type { IncomingMessage, ServerResponse } from '@node-singletons/http';
 import type {
   AdapterConfig,
@@ -223,7 +224,10 @@ function formatDenoResponse(response: PlatformResponse): Response {
   if (typeof response.body === 'string') {
     body = response.body;
   } else if (response.body !== null && response.body !== undefined) {
-    body = response.body.toString('utf-8');
+    body =
+      response.body instanceof Uint8Array
+        ? new TextDecoder().decode(response.body)
+        : toSafeString(response.body);
   }
 
   return new Response(body, {
