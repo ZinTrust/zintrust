@@ -378,7 +378,7 @@
     "packages/*"
   ],
   "overrides": {
-    "@opentelemetry/api": "$@opentelemetry/api",
+    "@opentelemetry/api": "~1.10.0",
     "ajv": "^8.18.0",
     "@eslint/plugin-kit": "^0.7.1",
     "follow-redirects": "^1.16.0",

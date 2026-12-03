@@ -82,6 +82,10 @@ export function getNextVersionFromPublished(publishedVersion, currentVersion) {
     return currentVersion;
   }
 
+  if (compareReleaseVersions(currentVersion, publishedVersion) > 0) {
+    return incrementPatchVersion(currentVersion);
+  }
+
   const nextPublishedPatch = incrementPatchVersion(publishedVersion);
   if (compareReleaseVersions(nextPublishedPatch, currentVersion) > 0) {
     return nextPublishedPatch;
