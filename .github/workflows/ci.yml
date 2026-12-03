@@ -59,17 +59,20 @@ jobs:
       - name: Validate dist package file constraints
         run: node scripts/ci/check-dist-package-files.mjs
 
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
       - name: Enforce patch coverage gate
         run: npm run -s coverage:patch
+        env:
+          COVERAGE_PATCH_REUSE_REPORT: 'true'
+          ZINTRUST_COVERAGE_REPORTS_DIR: coverage
 
       - name: Type checking
         run: npm run type-check
 
       - name: Lint code
         run: npm run lint:strict
-
-      - name: Run tests with coverage
-        run: npm run test:coverage
 
       - name: Upload coverage reports to Codecov
         if: matrix.node-version == '22.x'
