@@ -73,7 +73,7 @@ const methodFor = (item: ManifestItem): string => {
   if (verb === 'POST') return 'store';
   if (verb === 'PUT' || verb === 'PATCH') return 'update';
   if (verb === 'DELETE') return 'destroy';
-  if (/:id/.test(zinUri(uri))) return 'show';
+  if (uri.includes('{')) return 'show';
   return 'index';
 };
 

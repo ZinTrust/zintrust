@@ -173,7 +173,7 @@ export const CsrfMiddleware = Object.freeze({
     const sessions =
       options.session === undefined
         ? getSharedSessionManager()
-        : SessionManager.create(options.session);
+        : SessionManager.create({ ...options.session, cleanupIntervalMs: 0 });
 
     ensureCleanupTimer();
 

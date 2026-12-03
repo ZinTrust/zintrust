@@ -115,6 +115,35 @@ describe('M2 generator', () => {
     expect(routes).toContain("'/users/:id', userController.show");
   });
 
+  it('uses the controller show method for routes with non-id parameters', () => {
+    const root = makeTarget();
+    const manifest = analyzeProject(fixture);
+    const controller = manifest.items.find((item) => item.kind === 'controller');
+    const route = manifest.items.find(
+      (item) => item.kind === 'route' && item.details?.uri === '/users/{id}'
+    );
+    expect(controller).toBeDefined();
+    expect(route).toBeDefined();
+    if (controller === undefined || route === undefined) return;
+
+    generateRoutesAndControllers(
+      {
+        ...manifest,
+        items: [
+          controller,
+          { ...route, details: { ...route.details, uri: '/users/{slug}' } },
+        ],
+      },
+      root,
+      false
+    );
+
+    const controllerSource = readFileSync(path.join(root, controller.target.path), 'utf8');
+    const routesSource = readFileSync(path.join(root, 'routes/laravel.ts'), 'utf8');
+    expect(controllerSource).toContain('create: () => Object.freeze({ show })');
+    expect(routesSource).toContain("'/users/:slug', userController.show");
+  });
+
   it('generates jobs, workers and schedules', () => {
     const root = makeTarget();
     const manifest = analyzeProject(fixture);
