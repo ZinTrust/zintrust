@@ -15,7 +15,12 @@ import {
 import type { Middleware } from '@middleware/MiddlewareStack';
 import type { ICsrfTokenManager } from '@security/CsrfTokenManager';
 import { csrfTokensEqual, CsrfTokenManager } from '@security/CsrfTokenManager';
-import { SESSION_REGENERATE_LOCALS_KEY, SessionManager } from '@session/SessionManager';
+import {
+  SESSION_REGENERATE_LOCALS_KEY,
+  SESSION_ROTATION_BASE_LOCALS_KEY,
+  SessionManager,
+  type SessionManagerOptions,
+} from '@session/SessionManager';
 
 export interface CsrfOptions {
   /** Master switch (CSRF_ENABLED). Defaults to securityConfig.csrf.enabled. */
@@ -37,6 +42,8 @@ export interface CsrfOptions {
    * Append the Secure attribute to the CSRF cookie. Defaults to securityConfig.csrf.cookieSecure.
    */
   cookieSecure?: boolean;
+  /** Match SessionMiddleware's options when CSRF runs before a custom session middleware. */
+  session?: SessionManagerOptions;
   onFailure?: MiddlewareFailureResponder;
 }
 
@@ -75,22 +82,43 @@ const getSharedSessionManager = (): ReturnType<typeof SessionManager.create> => 
   return sharedSessionManager;
 };
 
+const isSessionRotation = (value: unknown): value is () => Promise<string> =>
+  typeof value === 'function';
+
+const resolveSessionId = async (
+  sessions: ReturnType<typeof SessionManager.create>,
+  req: IRequest,
+  res: IResponse
+): Promise<string> => {
+  if (
+    typeof res.locals[SESSION_ROTATION_BASE_LOCALS_KEY] === 'function' &&
+    typeof req.sessionId === 'string'
+  ) {
+    return req.sessionId;
+  }
+  return sessions.ensureSessionId(req, res);
+};
+
 const createSessionRotationHandler = (
   manager: ICsrfTokenManager,
   sessions: ReturnType<typeof SessionManager.create>,
   req: IRequest,
   res: IResponse,
   cookieName: string,
-  cookieSecure: boolean
+  cookieSecure: boolean,
+  originalSessionId: string
 ): (() => Promise<string>) => {
+  const previousRotation: unknown = res.locals[SESSION_REGENERATE_LOCALS_KEY];
+  let tokenSessionId = originalSessionId;
   return async (): Promise<string> => {
-    const currentSessionId =
-      typeof req.sessionId === 'string'
-        ? req.sessionId
-        : (req.context['sessionId'] as string | undefined);
-    if (currentSessionId !== undefined) await manager.invalidateToken(currentSessionId);
-    const rotatedSessionId = await sessions.regenerateSessionId(req, res);
+    await manager.invalidateToken(tokenSessionId);
+    const baseRotation: unknown = res.locals[SESSION_ROTATION_BASE_LOCALS_KEY];
+    const rotation = isSessionRotation(baseRotation) ? baseRotation : previousRotation;
+    const rotatedSessionId: string = isSessionRotation(rotation)
+      ? await rotation()
+      : await sessions.regenerateSessionId(req, res);
     const rotatedToken = await manager.generateToken(rotatedSessionId);
+    tokenSessionId = rotatedSessionId;
     const secureFlag = cookieSecure ? '; Secure' : '';
     replaceNamedCookie(
       res,
@@ -142,7 +170,10 @@ export const CsrfMiddleware = Object.freeze({
     const cookieSecure = options.cookieSecure ?? securityConfig.csrf.cookieSecure;
     const skipMatchers = compileSkipPatterns(config.skipPaths);
     const manager = CsrfTokenManager.create();
-    const sessions = getSharedSessionManager();
+    const sessions =
+      options.session === undefined
+        ? getSharedSessionManager()
+        : SessionManager.create({ ...options.session, cleanupIntervalMs: 0 });
 
     ensureCleanupTimer();
 
@@ -178,14 +209,15 @@ export const CsrfMiddleware = Object.freeze({
 
       // Guarantee a session id exists and a session cookie is set if missing.
       // This allows CSRF tokens to be bound to a stable session identifier.
-      const sessionId = await sessions.ensureSessionId(req, res);
+      const sessionId = await resolveSessionId(sessions, req, res);
       res.locals[SESSION_REGENERATE_LOCALS_KEY] = createSessionRotationHandler(
         manager,
         sessions,
         req,
         res,
         config.cookieName ?? 'XSRF-TOKEN',
-        cookieSecure
+        cookieSecure,
+        sessionId
       );
 
       const method = req.getMethod();

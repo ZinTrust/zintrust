@@ -6,6 +6,7 @@
 import type { PaginationQuery, Paginator } from '@database/Paginator';
 import { createPaginator } from '@database/Paginator';
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 import type { IDatabase, RawValue } from '@orm/Database';
 import type { IModel } from '@orm/Model';
 import type { IRelationship } from '@orm/Relationships';
@@ -305,7 +306,7 @@ const normalizeTextComparisonValue = (value: unknown, options?: NormalizedTextOp
   if (value === null || value === undefined) return value;
 
   const normalizedOptions = normalizeTextOptions(options);
-  let normalized = String(value);
+  let normalized = toSafeString(value);
 
   if (normalizedOptions.trim) {
     normalized = normalized.trim();

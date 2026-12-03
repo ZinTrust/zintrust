@@ -6,6 +6,8 @@ Docs: https://zintrust.com/package-cache-redis
 
 ## Install
 
+Requires `@zintrust/core` 4.6.1 or later.
+
 Recommended (installs + wires registration):
 
 ```bash

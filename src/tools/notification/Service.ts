@@ -2,6 +2,7 @@ import { SystemTraceBridge } from '@/trace/SystemTraceBridge';
 import { tracedFetch } from '@common/ExternalServiceUtils';
 import notificationConfig from '@config/notification';
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 import { NotificationConfig } from '@notification/config';
 import { ConsoleDriver } from '@notification/drivers/Console';
 import { SlackDriver } from '@notification/drivers/Slack';
@@ -33,12 +34,12 @@ const sendTermii = async (
   message: string,
   options: Record<string, unknown>
 ): Promise<unknown> => {
-  const apiKey = String(cfg.apiKey ?? '');
+  const apiKey = toSafeString(cfg.apiKey ?? '');
   if (apiKey.trim() === '') {
     throw ErrorFactory.createConfigError('TERMII_API_KEY is not configured');
   }
 
-  const url = String(cfg.endpoint ?? '').trim();
+  const url = toSafeString(cfg.endpoint ?? '').trim();
   if (url === '') {
     throw ErrorFactory.createConfigError('TERMII_ENDPOINT is not configured');
   }

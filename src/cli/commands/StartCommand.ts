@@ -1,5 +1,6 @@
 import { BaseCommand, type CommandOptions, type IBaseCommand } from '@cli/BaseCommand';
 import { withWranglerDevVarsSnapshot } from '@cli/cloudflare/CloudflareWranglerDevEnv';
+import { ErrorHandler } from '@cli/ErrorHandler';
 import {
   createDenoRunnerSource,
   createLambdaRunnerSource,
@@ -16,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from '@node-single
 import * as path from '@node-singletons/path';
 import { ProjectRuntime } from '@runtime/ProjectRuntime';
 import type { Command } from 'commander';
+import { isIP } from 'node:net';
 
 type StartMode = 'development' | 'production' | 'testing' | 'split';
 
@@ -25,6 +27,8 @@ type StartCommandOptions = CommandOptions & {
   wrangler?: boolean;
   wg?: boolean;
   wranglerConfig?: string;
+  host?: string;
+  ip?: string;
   deno?: boolean;
   lambda?: boolean;
   cache?: boolean;
@@ -635,11 +639,38 @@ const resolveWranglerDevConfig = (
   return { normalizedConfig, configPath, entry };
 };
 
+const resolveWranglerHost = (host: string | undefined): string | undefined => {
+  if (typeof host === 'string') {
+    return host.trim() || undefined;
+  }
+
+  const envHost = readEnvString('HOST').trim();
+  return envHost !== '' && envHost.toLowerCase() !== 'localhost' ? envHost : undefined;
+};
+
+const isLoopbackHost = (host: string): boolean => {
+  let normalizedHost = host.trim().toLowerCase();
+  if (normalizedHost.startsWith('[') && normalizedHost.endsWith(']')) {
+    normalizedHost = normalizedHost.slice(1, -1);
+  }
+  if (normalizedHost === 'localhost' || normalizedHost.endsWith('.localhost')) return true;
+
+  const zoneIndex = normalizedHost.indexOf('%');
+  const address = zoneIndex > 0 ? normalizedHost.slice(0, zoneIndex) : normalizedHost;
+  const ipVersion = isIP(address);
+  if (ipVersion === 4) return address.startsWith('127.');
+  return (
+    ipVersion === 6 &&
+    (address === '::1' || address === '0:0:0:0:0:0:0:1' || address.startsWith('::ffff:127.'))
+  );
+};
+
 const buildWranglerDevArgs = (args: {
   normalizedConfig: string;
   configPath: string | undefined;
   entry: string | undefined;
   port: number | undefined;
+  host: string | undefined;
   envName: string | undefined;
 }): string[] => {
   const wranglerArgs: string[] = ['dev'];
@@ -652,6 +683,9 @@ const buildWranglerDevArgs = (args: {
   }
   if (typeof args.port === 'number') {
     wranglerArgs.push('--port', String(args.port));
+  }
+  if (args.host !== undefined) {
+    wranglerArgs.push('--ip', args.host);
   }
   if (args.envName !== undefined && args.envName.trim() !== '') {
     wranglerArgs.push('--env', args.envName.trim());
@@ -666,6 +700,7 @@ const executeWranglerStart = async (
   port: number | undefined,
   runtime: string | undefined,
   envName: string | undefined,
+  hostAddress: string | undefined,
   wranglerConfig: string | undefined,
   envPath: string | undefined
 ): Promise<void> => {
@@ -678,11 +713,18 @@ const executeWranglerStart = async (
   const { normalizedConfig, configPath, entry } = resolveWranglerDevConfig(context, wranglerConfig);
 
   warnOnUnsafeWranglerBootstrap(cmd, context.cwd, entry);
+  const host = resolveWranglerHost(hostAddress);
+  if (host !== undefined && !isLoopbackHost(host)) {
+    ErrorHandler.visible.warn(
+      `Binding Wrangler dev to non-loopback address ${host} exposes the development server to your local network.`
+    );
+  }
   const wranglerArgs = buildWranglerDevArgs({
     normalizedConfig,
     configPath,
     entry,
     port,
+    host,
     envName,
   });
 
@@ -1007,6 +1049,7 @@ const executeStart = async (options: StartCommandOptions, cmd: IBaseCommand): Pr
       port,
       runtime,
       envName === '' ? undefined : envName,
+      options.host ?? options.ip,
       wranglerConfig,
       envPath
     );
@@ -1048,6 +1091,8 @@ export const StartCommand = Object.freeze({
         .option('--no-root-env', 'Skip root project .env files for standalone service start')
         .option('--mode <development|production|testing>', 'Override app mode')
         .option('--env <name>', 'Wrangler environment name (Wrangler mode only)')
+        .option('--host <addr>', 'Wrangler bind address (Wrangler mode only)')
+        .option('--ip <addr>', 'Alias for --host (Wrangler mode only)')
         .option(
           '--env-path <path>',
           'Explicit env directory or .env file path for standalone service start'

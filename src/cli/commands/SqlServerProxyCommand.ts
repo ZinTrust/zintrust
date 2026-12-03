@@ -1,6 +1,7 @@
 import { Env } from '@config/env';
 import { ensureProxyEnvLoadedForCwd } from '@cli/commands/ProxyCommandUtils';
 import { Logger } from '@config/logger';
+import { toSafeString } from '@helper/index';
 import { Command } from 'commander';
 
 type ProxyOptions = Record<string, unknown>;
@@ -34,7 +35,7 @@ const startWatchMode = async (options: ProxyOptions): Promise<void> => {
     const args = ['run', 'cli', 'proxy:sqlserver'];
     Object.entries(options).forEach(([key, value]) => {
       if (key !== 'watch' && value !== undefined) {
-        args.push(`--${key}`, String(value));
+        args.push(`--${key}`, toSafeString(value));
       }
     });
     child = spawn('npm', args, { stdio: 'inherit' });

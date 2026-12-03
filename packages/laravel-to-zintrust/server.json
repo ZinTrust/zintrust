@@ -9,6 +9,20 @@
     "source": "github",
     "subfolder": "packages/laravel-to-zintrust"
   },
+  "icons": [
+    {
+      "src": "https://mcp.zintrust.com/mcp-laravel-to-zintrust.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"],
+      "theme": "dark"
+    },
+    {
+      "src": "https://mcp.zintrust.com/mcp-laravel-to-zintrust.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"],
+      "theme": "dark"
+    }
+  ],
   "websiteUrl": "https://zintrust.com/laravel-migration",
   "packages": [
     {

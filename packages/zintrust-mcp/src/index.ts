@@ -134,14 +134,20 @@ function buildServer(): McpServer {
 
 const handleMcp = createMcpHandler(() => buildServer(), { route: '/mcp' });
 
-type McpEnv = {
+type McpTokenEnv = {
 	ZINTRUST_MCP_TOKEN?: string;
 	MCP_BEARER_TOKEN?: string;
 	MCP_TOKEN?: string;
 };
 
+type McpEnv = McpTokenEnv & {
+	ASSETS: {
+		fetch(request: Request): Promise<Response>;
+	};
+};
+
 const resolveConfiguredToken = (env: unknown): string | undefined => {
-	const record = (env ?? {}) as McpEnv;
+	const record = (env ?? {}) as McpTokenEnv;
 	const raw = record.ZINTRUST_MCP_TOKEN ?? record.MCP_BEARER_TOKEN ?? record.MCP_TOKEN;
 	return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
 };
@@ -173,10 +179,18 @@ const isAuthorized = (request: Request, env: unknown): boolean => {
 };
 
 export default {
-	fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> | Response {
+	fetch(request: Request, env: McpEnv, ctx: ExecutionContext): Promise<Response> | Response {
 		const url = new URL(request.url);
 		if (url.pathname === '/health') return new Response('ok');
-		// /health stays open for probes; everything else (including /mcp) requires the
+		if (
+			url.pathname === '/logo.svg' ||
+			url.pathname === '/logo.png' ||
+			url.pathname === '/mcp-laravel-to-zintrust.svg' ||
+			url.pathname === '/mcp-laravel-to-zintrust.png'
+		) {
+			return env.ASSETS.fetch(request);
+		}
+		// Health checks and public logo assets stay open; everything else requires the
 		// configured bearer token. When no token is configured, behavior is unchanged.
 		if (url.pathname !== '/' && !isAuthorized(request, env)) {
 			return new Response('Unauthorized', {

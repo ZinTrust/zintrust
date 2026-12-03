@@ -7,6 +7,7 @@ import { BaseCommand, type CommandOptions, type IBaseCommand } from '@cli/BaseCo
 import { setupQueueLockCommands } from '@cli/commands/QueueLockCommand';
 import { QueueWorkCommandUtils } from '@cli/commands/QueueWorkCommandUtils';
 import { QueueWorkRunner } from '@cli/workers/QueueWorkRunner';
+import { toSafeString } from '@helper/index';
 import type { Command } from 'commander';
 
 type QueueCommandOptions = CommandOptions & {
@@ -82,9 +83,9 @@ const setupPruneCommand = (command: Command): void => {
         const deleted = await QueryBuilder.create('queue_jobs_failed', db)
           .where('failed_at', '<', cutoff)
           .delete();
-        Logger.info(`[Queue] Pruned ${deleted} failed jobs.`);
+        Logger.info(`[Queue] Pruned ${toSafeString(deleted)} failed jobs.`);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = err instanceof Error ? err.message : toSafeString(err);
         if (msg.includes('no such table')) {
           Logger.warn('[Queue] Table queue_jobs_failed not found. Skipping prune.');
         } else {

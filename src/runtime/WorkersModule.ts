@@ -1,5 +1,6 @@
 import * as Common from '@/common';
 import { Logger } from '@config/logger';
+import { toSafeString } from '@helper/index';
 import * as fs from '@node-singletons/fs';
 import { createRequire } from '@node-singletons/module';
 import * as path from '@node-singletons/path';
@@ -299,7 +300,9 @@ const getErrorChain = (error: unknown): Array<{ message: string; code?: string }
     const entry = current as { message?: string; code?: string; cause?: unknown };
     chain.push({
       message:
-        typeof entry.message === 'string' && entry.message !== '' ? entry.message : String(current),
+        typeof entry.message === 'string' && entry.message !== ''
+          ? entry.message
+          : toSafeString(current),
       code: typeof entry.code === 'string' ? entry.code : undefined,
     });
     current = entry.cause;

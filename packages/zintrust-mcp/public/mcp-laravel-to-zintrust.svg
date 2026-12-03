@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+	<title id="title">Laravel to ZinTrust Converging Routes</title>
+	<defs>
+		<linearGradient id="top-route" x1="124" y1="168" x2="350" y2="254" gradientUnits="userSpaceOnUse">
+			<stop stop-color="#ff5a47" />
+			<stop offset="1" stop-color="#22c55e" />
+		</linearGradient>
+		<linearGradient id="bottom-route" x1="124" y1="344" x2="350" y2="258" gradientUnits="userSpaceOnUse">
+			<stop stop-color="#ff9b50" />
+			<stop offset="1" stop-color="#38bdf8" />
+		</linearGradient>
+	</defs>
+	<rect x="28" y="28" width="456" height="456" rx="112" fill="#0f172a" />
+	<path d="M122 171h84c47 0 62 85 114 85h34" fill="none" stroke="url(#top-route)" stroke-linecap="round" stroke-width="23" />
+	<path d="M122 341h84c47 0 62-85 114-85h34" fill="none" stroke="url(#bottom-route)" stroke-linecap="round" stroke-width="23" />
+	<circle cx="120" cy="171" r="14" fill="#ff5a47" />
+	<circle cx="120" cy="341" r="14" fill="#ff9b50" />
+	<circle cx="384" cy="256" r="19.125" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2.65625" />
+	<circle cx="384" cy="256" r="5.525" fill="#22c55e" />
+</svg>

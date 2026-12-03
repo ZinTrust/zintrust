@@ -1,3 +1,5 @@
+import { toSafeString } from '@helper/index';
+
 const SENSITIVE_KEY_PATTERN =
   /pass(word)?|token|secret|api[_-]?key|auth|authorization|cookie|session|credential|private[_-]?key/i;
 const SECRET_VALUE_PATTERN =
@@ -42,7 +44,7 @@ const sanitizeValue = (value: unknown): unknown => {
     return result;
   }
 
-  return String(value);
+  return toSafeString(value);
 };
 
 export const QueueDataRedactor = Object.freeze({

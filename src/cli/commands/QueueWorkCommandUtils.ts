@@ -1,11 +1,12 @@
 import { type QueueWorkRunnerResult } from '@cli/workers/QueueWorkRunner';
 import { Logger } from '@config/logger';
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 
 export const QueueWorkCommandUtils = Object.freeze({
   parsePositiveInt: (value: unknown, flag: string): number | undefined => {
     if (value === undefined) return undefined;
-    const raw = String(value).trim();
+    const raw = toSafeString(value).trim();
     if (raw === '') return undefined;
 
     const n = Number.parseInt(raw, 10);
@@ -19,7 +20,7 @@ export const QueueWorkCommandUtils = Object.freeze({
 
   parseNonNegativeInt: (value: unknown, flag: string): number | undefined => {
     if (value === undefined) return undefined;
-    const raw = String(value).trim();
+    const raw = toSafeString(value).trim();
     if (raw === '') return undefined;
 
     const n = Number.parseInt(raw, 10);

@@ -107,6 +107,15 @@ app.getMiddlewareStack().register(
 );
 ```
 
+When using a custom session cookie, register `SessionMiddleware` before CSRF, or
+pass the same session options to both middleware instances if CSRF runs first:
+
+```typescript
+const session = { cookieName: 'APP_SESSION' };
+const csrf = CsrfMiddleware.create({ session });
+const sessionMiddleware = SessionMiddleware.create(session);
+```
+
 ### How it Works
 
 1.  **GET Requests**: The middleware automatically generates a token and sets it as a cookie (`XSRF-TOKEN`) and in `res.locals.csrfToken`.

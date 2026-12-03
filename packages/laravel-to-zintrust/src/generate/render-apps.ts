@@ -73,7 +73,7 @@ const methodFor = (item: ManifestItem): string => {
   if (verb === 'POST') return 'store';
   if (verb === 'PUT' || verb === 'PATCH') return 'update';
   if (verb === 'DELETE') return 'destroy';
-  if (/:id/.test(uri)) return 'show';
+  if (uri.includes('{')) return 'show';
   return 'index';
 };
 
@@ -89,7 +89,11 @@ const controllerFor = (uri: string, controllers: ManifestItem[]): ManifestItem |
   );
 };
 
-const routeLine = (item: ManifestItem, controllers: ManifestItem[]): string => {
+const routeLine = (
+  item: ManifestItem,
+  controllers: ManifestItem[],
+  controllerVars: Map<ManifestItem, string>
+): string => {
   const details = record(item.details);
   const verb = String(details.verb ?? 'GET').toLowerCase();
   const uri = zinUri(String(details.uri ?? '/'));
@@ -99,33 +103,51 @@ const routeLine = (item: ManifestItem, controllers: ManifestItem[]): string => {
     .filter((entry): entry is string => entry !== undefined);
   const method = methodFor(item);
   const controller = controllerFor(String(details.uri ?? ''), controllers);
-  const handlerRef = controller === undefined ? `inline${toIdent(method + uri)}` : `${controllerVar(controller)}.${method}`;
+  const handlerRef = controller === undefined ? `inline${toIdent(method + uri)}` : `${controllerVars.get(controller)}.${method}`;
   const options = mapped.length === 0 ? '' : `, { middleware: [${mapped.map(literal).join(', ')}] }`;
   const comments = unknown.map((entry) => `  // NEEDS REVIEW: no ZinTrust middleware key for ${literal(entry)}`).join('\n');
   return `${comments === '' ? '' : `${comments}\n`}  Router.${verb}<MiddlewareKey>(router, ${literal(uri)}, ${handlerRef}${options});`;
 };
 
 export const renderRoutes = (routes: ManifestItem[], controllers: ManifestItem[]): string => {
-  const controllerImports = [...new Set(controllers.map((item) => toIdent(item.target.symbol ?? 'Controller')))];
-  const controllerVars = controllers.map(
-    (item) => `  const ${controllerVar(item)} = ${toIdent(item.target.symbol ?? 'Controller')}.create();`
-  );
+  const usedNames = new Set<string>(['Router', 'IRouter', 'IRequest', 'IResponse', 'MiddlewareKey']);
+  const usedVars = new Set<string>();
+  const controllerVars = new Map<ManifestItem, string>();
+  const imports: string[] = [];
+  const declarations: string[] = [];
+  for (const item of controllers) {
+    const symbol = toIdent(item.target.symbol ?? 'Controller');
+    let alias = symbol;
+    let variable = controllerVar(item);
+    let suffix = 2;
+    while (usedNames.has(alias) || usedVars.has(variable)) {
+      alias = `${symbol}_${suffix}`;
+      variable = `${controllerVar(item)}_${suffix}`;
+      suffix += 1;
+    }
+    usedNames.add(alias);
+    usedVars.add(variable);
+    controllerVars.set(item, variable);
+    const imported = alias === symbol ? symbol : `${symbol} as ${alias}`;
+    imports.push(`import { ${imported} } from ${literal(`../${item.target.path.replace(/\.ts$/, '')}`)};`);
+    declarations.push(`  const ${variable} = ${alias}.create();`);
+  }
   const inlineHandlers = routes
     .filter((item) => controllerFor(String(record(item.details).uri ?? ''), controllers) === undefined)
     .map((item) => {
-      const name = `inline${toIdent(methodFor(item) + String(record(item.details).uri ?? ''))}`;
+      const name = `inline${toIdent(methodFor(item) + zinUri(String(record(item.details).uri ?? '/')))}`;
       return `async function ${name}(_req: IRequest, res: IResponse): Promise<void> {\n  res.json({ data: [] });\n}`;
     });
   const body = [
     "import type { IRouter, IRequest, IResponse, MiddlewareKey } from '@zintrust/core';",
     "import { Router } from '@zintrust/core';",
-    ...controllerImports.map((name) => `import { ${name} } from '../app/Controllers/${name}';`),
+    ...imports,
     '',
     ...inlineHandlers,
     '',
     'export function registerLaravelRoutes(router: IRouter): void {',
-    ...controllerVars,
-    ...routes.map((item) => routeLine(item, controllers)),
+    ...declarations,
+    ...routes.map((item) => routeLine(item, controllers, controllerVars)),
     '}',
   ].join('\n');
   const item: ManifestItem = {

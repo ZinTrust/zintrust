@@ -3,6 +3,7 @@ import { Kernel, type IKernel } from '@/http/Kernel';
 import { Request } from '@/http/Request';
 import { Response } from '@/http/Response';
 import { Router, type IRouter } from '@core-routes/Router';
+import { toSafeString } from '@helper/index';
 import type * as http from '@node-singletons/http';
 
 export type TestHeaders = Record<string, string>;
@@ -83,9 +84,9 @@ const parseJsonBody = (raw: string): unknown => {
 const cookiesFromSetCookieHeader = (setCookie: unknown): Record<string, string> => {
   const values: string[] = [];
   if (Array.isArray(setCookie)) {
-    values.push(...setCookie.map(String));
+    values.push(...setCookie.map(toSafeString));
   } else if (setCookie !== undefined && setCookie !== null) {
-    values.push(String(setCookie));
+    values.push(toSafeString(setCookie));
   }
 
   const result: Record<string, string> = {};

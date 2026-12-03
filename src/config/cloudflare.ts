@@ -6,6 +6,7 @@
  */
 
 import type { AssetsBinding, KVNamespace, WorkersEnv } from '@config/type';
+import { toSafeString } from '@helper/index';
 import type { DatabaseConfig, ID1Database } from '@orm/DatabaseAdapter';
 
 const getWorkersEnv = (): WorkersEnv | null => {
@@ -91,7 +92,7 @@ const getWorkersVar = (key: string): string | null => {
   const value = env[key];
   if (value === undefined || value === null) return null;
   if (typeof value === 'string') return value;
-  return String(value);
+  return toSafeString(value);
 };
 
 const getAssetsBinding = (): AssetsBinding | null => {

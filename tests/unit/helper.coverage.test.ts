@@ -41,6 +41,7 @@ import {
   isPositive,
   isSlug,
   isString,
+  toSafeString,
   isUndefined,
   isUndefinedOrNull,
   isUpperCase,
@@ -297,11 +298,12 @@ describe('helper validators', () => {
   it('exports the helper factory consistently', () => {
     expect(Object.isFrozen(Helpers)).toBe(true);
     expect(Helpers.isBoolean).toBe(isBoolean);
+    expect(Helpers.toSafeString).toBe(toSafeString);
     expect(Helpers.isMissingLike).toBe(isMissingLike);
     expect(Helpers.isNullish).toBe(isNullish);
     expect(Helpers.isBase64).toBe(isBase64);
     expect(Helpers.isUpperCase).toBe(isUpperCase);
     expect(Helpers.isLowerCase).toBe(isLowerCase);
-    expect(Object.keys(Helpers)).toHaveLength(48);
+    expect(Object.keys(Helpers)).toHaveLength(49);
   });
 });

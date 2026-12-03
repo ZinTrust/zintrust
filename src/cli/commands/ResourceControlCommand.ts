@@ -6,6 +6,7 @@
 import { ErrorFactory } from '@/exceptions/ZintrustError';
 import { BaseCommand } from '@cli/BaseCommand';
 import { Logger } from '@config/logger';
+import { toSafeString } from '@helper/index';
 
 export const ResourceControlCommand = BaseCommand.create({
   name: 'resource:monitor',
@@ -26,7 +27,7 @@ export const ResourceControlCommand = BaseCommand.create({
       return;
     }
 
-    const url = `http://${host}:${port}/api/resources/${action}`;
+    const url = `http://${toSafeString(host)}:${toSafeString(port)}/api/resources/${action}`;
 
     try {
       Logger.info(`Sending ${action} request to ${url}...`);

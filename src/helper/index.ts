@@ -26,6 +26,24 @@ export const isFunction = (value: unknown): value is (...args: unknown[]) => unk
 export const isDate = (value: unknown): value is Date =>
   value instanceof Date && !Number.isNaN(value.getTime());
 
+/** Convert an unknown value without invoking an arbitrary object's stringifier. */
+export const toSafeString = (value: unknown): string => {
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint' ||
+    typeof value === 'symbol'
+  ) {
+    return String(value);
+  }
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  if (value instanceof Date) return Date.prototype.toString.call(value);
+  if (Array.isArray(value)) return value.map(toSafeString).join(',');
+  return '[object Object]';
+};
+
 export { ShutdownTrace } from '@helper/ShutdownTrace';
 
 /* -------------------------------------------------------------------------- */
@@ -464,6 +482,7 @@ export const Helpers = Object.freeze({
   isObject,
   isFunction,
   isDate,
+  toSafeString,
   isEmail,
   isUrl,
   isIn,

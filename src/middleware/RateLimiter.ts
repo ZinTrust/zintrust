@@ -15,6 +15,7 @@ import {
   type MiddlewareFailureResponder,
 } from '@middleware/MiddlewareFailureResponder';
 import type { Middleware } from '@middleware/MiddlewareStack';
+import { normalizeEmailIdentity } from '@security/EmailIdentity';
 
 export interface RateLimitOptions {
   /** Master switch (RATE_LIMIT_ENABLED). Defaults to the env value at import. */
@@ -123,20 +124,23 @@ const createMemoryStore = (): RateLimitStore => {
 
 const createCacheStore = (storeName: string): RateLimitStore => {
   const store = Cache.store(storeName);
-  const driver = store.getDriver?.();
-  const atomicConsume = driver?.consumeRateLimit?.bind(driver);
-  if (atomicConsume === undefined) {
-    Logger.warn(
-      `Rate-limit store '${storeName}' uses approximate GET/SET counters; use a Redis driver with atomic consumeRateLimit support for distributed authentication limits.`
-    );
-  }
+  let warned = false;
   return Object.freeze({
-    ...(atomicConsume === undefined
-      ? {}
-      : {
-          consume: async (key: string, windowMs: number): Promise<ClientState> =>
-            atomicConsume(key.startsWith('zt:') ? key : `zt:${key}`, windowMs),
-        }),
+    get consume(): RateLimitStore['consume'] {
+      const driver = store.getDriver?.();
+      const atomicConsume = driver?.consumeRateLimit?.bind(driver);
+      if (atomicConsume !== undefined) {
+        return async (key: string, windowMs: number): Promise<ClientState> =>
+          atomicConsume(key.startsWith('zt:') ? key : `zt:${key}`, windowMs);
+      }
+      if (!warned) {
+        Logger.warn(
+          `Rate-limit store '${storeName}' uses approximate GET/SET counters; use a Redis driver with atomic consumeRateLimit support for distributed authentication limits.`
+        );
+        warned = true;
+      }
+      return undefined;
+    },
     async get(key: string): Promise<ClientState | null> {
       return store.get<ClientState>(key);
     },
@@ -186,8 +190,9 @@ const consume = async (params: {
   maxRequests: number;
   windowMs: number;
 }): Promise<{ count: number; resetTime: number; allowed: boolean }> => {
-  if (params.store.consume !== undefined) {
-    const state = await params.store.consume(params.key, params.windowMs);
+  const atomicConsume = params.store.consume;
+  if (atomicConsume !== undefined) {
+    const state = await atomicConsume(params.key, params.windowMs);
     return { ...state, allowed: state.count <= params.maxRequests };
   }
   const now = Date.now();
@@ -357,7 +362,9 @@ export const RateLimiter = Object.freeze({
     const body: unknown = req.getBody();
     if (typeof body !== 'object' || body === null || !('email' in body)) return undefined;
     if (typeof body.email !== 'string' || body.email.trim() === '') return undefined;
-    return createHash('sha256').update(body.email.trim().toLowerCase()).digest('hex');
+    const email = normalizeEmailIdentity(body.email, false);
+    if (email === '') return undefined;
+    return createHash('sha256').update(email).digest('hex');
   },
   /**
    * Configure the store used by the programmatic API (attempt/tooManyAttempts/till/clear).
