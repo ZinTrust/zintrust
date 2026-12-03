@@ -18,9 +18,9 @@ describe('release version utils', () => {
     expect(incrementPatchVersion('1.9.9')).toBe('2.0.0');
   });
 
-  it('bumps to the next published patch without skipping ahead', () => {
+  it('uses the next published patch or increments an ahead local version', () => {
     expect(getNextVersionFromPublished('0.9.2', '0.9.2')).toBe('0.9.3');
-    expect(getNextVersionFromPublished('0.9.2', '0.9.4')).toBe('0.9.4');
+    expect(getNextVersionFromPublished('0.9.2', '0.9.4')).toBe('0.9.5');
     expect(getNextVersionFromPublished('1.9.9', '1.9.9')).toBe('2.0.0');
   });
 });
