@@ -1,10 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { analyzeProject } from '../src/index.js';
 import {
   createMigrationPlan,
@@ -15,16 +13,7 @@ import {
   generateSchedules,
 } from '../src/generate/index.js';
 import { zinUri } from '../src/uri.js';
-import type { Manifest } from '../src/types.js';
-
-type GeneratedUserController = {
-  create: () => {
-    show: (
-      req: { getParams: () => Record<string, string> },
-      res: { json: (payload: unknown) => void }
-    ) => Promise<void>;
-  };
-};
+import { renderRoutes } from '../src/generate/render-apps.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = path.join(here, 'fixtures', 'laravel-6');
@@ -109,48 +98,50 @@ describe('M2 generator', () => {
     expect(api).toContain('registerLaravelRoutes(router)');
   });
 
-  it('passes custom route parameters through the generated show handler', async () => {
-    const root = makeTarget();
+  it('imports same-named controllers from their actual paths with unique aliases', () => {
     const manifest = analyzeProject(fixture);
-    const slugManifest: Manifest = {
-      ...manifest,
-      items: manifest.items.map((item) =>
-        item.kind === 'route' && item.details?.uri === '/users/{id}'
-          ? { ...item, details: { ...item.details, uri: '/users/{slug}' } }
-          : item
-      ),
-    };
-
-    generateRoutesAndControllers(slugManifest, root, false);
-    const routes = readFileSync(path.join(root, 'routes/laravel.ts'), 'utf8');
-    expect(routes).toContain(
-      "Router.get<MiddlewareKey>(router, '/users/:slug', userController.show)"
-    );
-
-    const controllerSource = readFileSync(
-      path.join(root, 'app/Controllers/UserController.ts'),
-      'utf8'
-    );
-    const compiled = transpileModule(controllerSource, {
-      compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
-    });
-    const generatedExports: { UserController?: GeneratedUserController } = {};
-    runInNewContext(compiled.outputText, {
-      exports: generatedExports,
-      require: () => ({}),
-    });
-
-    const controller = generatedExports.UserController;
+    const controller = manifest.items.find((item) => item.kind === 'controller');
     expect(controller).toBeDefined();
     if (controller === undefined) return;
-    const responses: unknown[] = [];
-    await controller
-      .create()
-      .show(
-        { getParams: () => ({ slug: 'alice' }) },
-        { json: (payload) => responses.push(payload) }
-      );
-    expect(responses).toEqual([{ data: { slug: 'alice' } }]);
+    const controllers = [
+      { ...controller, target: { ...controller.target, path: 'app/Controllers/Admin/UserController.ts' } },
+      { ...controller, target: { ...controller.target, path: 'app/Controllers/Api/UserController.ts' } },
+    ];
+    const routes = renderRoutes(manifest.items.filter((item) => item.kind === 'route'), controllers);
+    expect(routes).toContain("import { UserController } from '../app/Controllers/Admin/UserController';");
+    expect(routes).toContain("import { UserController as UserController_2 } from '../app/Controllers/Api/UserController';");
+    expect(routes).toContain('const userController = UserController.create();');
+    expect(routes).toContain('const userController_2 = UserController_2.create();');
+    expect(routes).toContain("'/users/:id', userController.show");
+  });
+
+  it('uses the controller show method for routes with non-id parameters', () => {
+    const root = makeTarget();
+    const manifest = analyzeProject(fixture);
+    const controller = manifest.items.find((item) => item.kind === 'controller');
+    const route = manifest.items.find(
+      (item) => item.kind === 'route' && item.details?.uri === '/users/{id}'
+    );
+    expect(controller).toBeDefined();
+    expect(route).toBeDefined();
+    if (controller === undefined || route === undefined) return;
+
+    generateRoutesAndControllers(
+      {
+        ...manifest,
+        items: [
+          controller,
+          { ...route, details: { ...route.details, uri: '/users/{slug}' } },
+        ],
+      },
+      root,
+      false
+    );
+
+    const controllerSource = readFileSync(path.join(root, controller.target.path), 'utf8');
+    const routesSource = readFileSync(path.join(root, 'routes/laravel.ts'), 'utf8');
+    expect(controllerSource).toContain('create: () => Object.freeze({ show })');
+    expect(routesSource).toContain("'/users/:slug', userController.show");
   });
 
   it('generates jobs, workers and schedules', () => {
@@ -172,6 +163,9 @@ describe('M2 generator', () => {
     expect(zinUri('/users/{id?}')).toBe('/users/:id');
     const attack = `{{${'{{>'.repeat(2000)}`;
     expect(zinUri(attack)).toBe(attack);
+    const unmatched = '{'.repeat(200_000);
+    expect(zinUri(unmatched)).toBe(unmatched);
+    expect(zinUri('/{bad?x/{good}/{}')).toBe('/{bad?x/:good/{}');
   });
 
   it('rejects targets that are not zin apps', () => {

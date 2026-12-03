@@ -343,13 +343,24 @@ describe('patch coverage: JwtSessions', () => {
       await JwtSessions.register('a-moved');
       expect(await JwtSessions.isActive('a')).toBe(true);
 
-      await JwtSessions.register('c');
+      const entriesSpy = vi.spyOn(Map.prototype, 'entries');
+      try {
+        await JwtSessions.register('c');
+        const sweepsAfterFirstWrite = entriesSpy.mock.calls.length;
+        expect(sweepsAfterFirstWrite).toBeGreaterThan(0);
+        await JwtSessions.register('d');
+        expect(entriesSpy).toHaveBeenCalledTimes(sweepsAfterFirstWrite);
+        await JwtSessions.cleanupExpired();
+        expect(entriesSpy.mock.calls.length).toBeGreaterThan(sweepsAfterFirstWrite);
+      } finally {
+        entriesSpy.mockRestore();
+      }
       expect(await JwtSessions.isActive('a')).toBe(false);
-      expect(await JwtSessions.isActive('b')).toBe(true);
+      expect(await JwtSessions.isActive('b')).toBe(false);
       await JwtSessions.register('a-reset');
       await JwtSessions.logoutAll('u3');
       expect(await JwtSessions.isActive('a-reset')).toBe(true);
-      expect(await JwtSessions.isActive('c')).toBe(true);
+      expect(await JwtSessions.isActive('d')).toBe(true);
       await JwtSessions.logoutAll('u4');
       expect(await JwtSessions.isActive('a-reset')).toBe(false);
 

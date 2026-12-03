@@ -48,7 +48,8 @@ describe('RateLimiter', () => {
   it('independently limits an account across different client IPs', async () => {
     let ip = '192.0.2.1';
     req.getRaw = vi.fn(() => ({ socket: { remoteAddress: ip } })) as IRequest['getRaw'];
-    req.getBody = vi.fn(() => ({ email: 'User@Example.com' })) as IRequest['getBody'];
+    let email = 'User@Example.com';
+    req.getBody = vi.fn(() => ({ email })) as IRequest['getBody'];
     const middleware = RateLimiter.create({
       maxRequests: 1,
       windowMs: 60_000,
@@ -56,6 +57,7 @@ describe('RateLimiter', () => {
     });
     await middleware(req, res, next);
     ip = '192.0.2.2';
+    email = 'user+@example.com';
     await middleware(req, res, next);
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.setStatus).toHaveBeenCalledWith(429);

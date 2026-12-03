@@ -19,8 +19,8 @@ export const zinUri = (uri: string): string => {
       index = cursor + 1;
       continue;
     }
-    result += '{';
-    index = open + 1;
+    result += uri.slice(open, cursor);
+    index = cursor;
   }
   return result;
 };
