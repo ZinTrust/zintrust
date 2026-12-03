@@ -1,5 +1,6 @@
 import { storageConfig } from '@config/storage';
 import { ErrorFactory } from '@exceptions/ZintrustError';
+import { toSafeString } from '@helper/index';
 import { LocalDriver } from '@storage/drivers/Local';
 import { StorageDiskRegistry } from '@storage/StorageDiskRegistry';
 import { StorageDriverRegistry } from '@storage/StorageDriverRegistry';
@@ -15,29 +16,29 @@ type TempUrlOptions = { expiresIn?: number; method?: 'GET' | 'PUT' };
 
 const normalizers: Record<string, (raw: Record<string, unknown>) => Record<string, unknown>> = {
   local: (raw) => ({
-    root: String(raw['root'] ?? ''),
+    root: toSafeString(raw['root'] ?? ''),
     url: typeof raw['url'] === 'string' ? raw['url'] : undefined,
   }),
   s3: (raw) => ({
-    bucket: String(raw['bucket'] ?? ''),
-    region: String(raw['region'] ?? ''),
-    accessKeyId: String(raw['accessKeyId'] ?? raw['key'] ?? ''),
-    secretAccessKey: String(raw['secretAccessKey'] ?? raw['secret'] ?? ''),
+    bucket: toSafeString(raw['bucket'] ?? ''),
+    region: toSafeString(raw['region'] ?? ''),
+    accessKeyId: toSafeString(raw['accessKeyId'] ?? raw['key'] ?? ''),
+    secretAccessKey: toSafeString(raw['secretAccessKey'] ?? raw['secret'] ?? ''),
     endpoint: typeof raw['endpoint'] === 'string' ? raw['endpoint'] : undefined,
     url: typeof raw['url'] === 'string' ? raw['url'] : undefined,
     usePathStyle: Boolean(raw['usePathStyle'] ?? raw['usePathStyleUrl'] ?? false),
   }),
   r2: (raw) => ({
-    bucket: String(raw['bucket'] ?? ''),
+    bucket: toSafeString(raw['bucket'] ?? ''),
     region: typeof raw['region'] === 'string' ? raw['region'] : undefined,
-    accessKeyId: String(raw['accessKeyId'] ?? raw['key'] ?? ''),
-    secretAccessKey: String(raw['secretAccessKey'] ?? raw['secret'] ?? ''),
+    accessKeyId: toSafeString(raw['accessKeyId'] ?? raw['key'] ?? ''),
+    secretAccessKey: toSafeString(raw['secretAccessKey'] ?? raw['secret'] ?? ''),
     endpoint: typeof raw['endpoint'] === 'string' ? raw['endpoint'] : undefined,
     url: typeof raw['url'] === 'string' ? raw['url'] : undefined,
     binding: typeof raw['binding'] === 'string' ? raw['binding'] : undefined,
   }),
   gcs: (raw) => ({
-    bucket: String(raw['bucket'] ?? ''),
+    bucket: toSafeString(raw['bucket'] ?? ''),
     projectId: typeof raw['projectId'] === 'string' ? raw['projectId'] : undefined,
     keyFile: typeof raw['keyFile'] === 'string' ? raw['keyFile'] : undefined,
     url: typeof raw['url'] === 'string' ? raw['url'] : undefined,
@@ -78,7 +79,7 @@ const resolveDiskConfigFromLegacyConfig = (name?: string): Record<string, unknow
   const hasSelection = name !== undefined && selected.length > 0;
 
   const drivers = (storageConfig as unknown as { drivers?: Record<string, unknown> }).drivers ?? {};
-  const defaultName = String(
+  const defaultName = toSafeString(
     (storageConfig as unknown as { default?: unknown }).default ?? 'local'
   ).trim();
 
@@ -110,7 +111,7 @@ export const Storage = Object.freeze({
       throw ErrorFactory.createConfigError('Storage: no disks are configured');
     }
 
-    const driverName = String(config['driver'] ?? '')
+    const driverName = toSafeString(config['driver'] ?? '')
       .trim()
       .toLowerCase();
 

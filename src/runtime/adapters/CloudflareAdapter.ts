@@ -3,6 +3,7 @@
  */
 import { appConfig } from '@/config';
 import { isUndefinedOrNull } from '@/helper';
+import { toSafeString } from '@helper/index';
 import { Cloudflare } from '@config/cloudflare';
 import { Env, getProcessLike } from '@config/env';
 import { Logger } from '@config/logger';
@@ -283,8 +284,10 @@ function formatCloudflareResponse(response: PlatformResponse): Response {
         response.body?.constructor?.name === 'ReadableStream')
     ) {
       body = response.body as unknown as ReadableStream;
+    } else if (response.body instanceof Uint8Array) {
+      body = new TextDecoder().decode(response.body);
     } else {
-      body = response.body.toString();
+      body = toSafeString(response.body);
     }
   }
 

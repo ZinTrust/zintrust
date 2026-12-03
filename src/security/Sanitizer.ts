@@ -20,7 +20,7 @@
  */
 
 import { ErrorFactory } from '@exceptions/ZintrustError';
-import { isEmpty } from '@helper/index';
+import { isEmpty, toSafeString } from '@helper/index';
 
 const MAX_NUMERIC_INPUT_LEN = 64;
 const MAX_EMAIL_LEN = 254;
@@ -33,7 +33,7 @@ const assertMaxLen = (method: string, label: string, value: string, maxLen: numb
 };
 
 const toStr = (value: unknown): string => {
-  return String(value ?? '');
+  return toSafeString(value ?? '');
 };
 
 const stripSpaces = (value: unknown): string => {

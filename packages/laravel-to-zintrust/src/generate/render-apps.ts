@@ -1,6 +1,6 @@
 import type { ManifestItem } from '../types.js';
 import { emittedFile, reviewHeader } from './header.js';
-import { zinUri } from '../uri.js';
+import { uriHasParameters, zinUri } from '../uri.js';
 
 const toIdent = (value: string): string => {
   const cleaned = value.replace(/[^A-Za-z0-9_]/g, '_');
@@ -37,9 +37,11 @@ const handler = (name: string): string => {
   if (name === 'show') {
     return [
       'async function show(req: IRequest, res: IResponse): Promise<void> {',
-      "  const id = req.getParam('id');",
-      '  if (id === \'\') throw ErrorFactory.createNotFoundError(\'Resource not found\');',
-      '  res.json({ data: { id } });',
+      '  const params = req.getParams();',
+      "  if (Object.keys(params).length === 0 || Object.values(params).some((value) => value === '')) {",
+      "    throw ErrorFactory.createNotFoundError('Resource not found');",
+      '  }',
+      '  res.json({ data: params });',
       '}',
     ].join('\n');
   }
@@ -73,7 +75,7 @@ const methodFor = (item: ManifestItem): string => {
   if (verb === 'POST') return 'store';
   if (verb === 'PUT' || verb === 'PATCH') return 'update';
   if (verb === 'DELETE') return 'destroy';
-  if (/:id/.test(uri)) return 'show';
+  if (uriHasParameters(uri)) return 'show';
   return 'index';
 };
 

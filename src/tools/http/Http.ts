@@ -11,7 +11,7 @@ import { SystemTraceBridge } from '@/trace/SystemTraceBridge';
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
 import { ErrorFactory } from '@exceptions/ZintrustError';
-import { isArray, isDate, isObject } from '@helper/index';
+import { isArray, isDate, isObject, toSafeString } from '@helper/index';
 import { createHttpResponse, type IHttpResponse } from '@httpClient/HttpResponse';
 
 export type { IHttpResponse } from '@httpClient/HttpResponse';
@@ -114,7 +114,10 @@ const bodyToTracePayload = (body: HttpRequestBody | BodyInitLocal | null | undef
     return body.toString();
   }
   if (typeof FormData !== 'undefined' && body instanceof FormData) {
-    return Array.from(body.entries()).map(([key, value]) => [key, String(value)]);
+    return Array.from(body.entries()).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? value : '[file]',
+    ]);
   }
   if (ArrayBuffer.isView(body) || body instanceof ArrayBuffer) {
     return '[binary]';
@@ -147,7 +150,7 @@ const appendFormValue = (params: URLSearchParams, key: string, value: unknown): 
     return;
   }
 
-  params.append(key, String(value));
+  params.append(key, toSafeString(value));
 };
 
 const normalizeBodyInit = (body: BodyInitLocal | HttpRequestBody): BodyInitLocal => {

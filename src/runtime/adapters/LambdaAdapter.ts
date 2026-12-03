@@ -3,6 +3,7 @@
  */
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
+import { toSafeString } from '@helper/index';
 import {
   IncomingMessage,
   type OutgoingHttpHeader,
@@ -203,11 +204,19 @@ function parseLambdaRequest(event: unknown): PlatformRequest {
  */
 function formatLambdaResponse(response: PlatformResponse): unknown {
   // Lambda expects specific format
+  let body: string;
+  if (typeof response.body === 'string') {
+    body = response.body;
+  } else if (response.body instanceof Uint8Array) {
+    body = new TextDecoder().decode(response.body);
+  } else {
+    body = toSafeString(response.body ?? '');
+  }
+
   return {
     statusCode: response.statusCode,
     headers: response.headers,
-    body:
-      typeof response.body === 'string' ? response.body : response.body?.toString('utf-8') ?? '',
+    body,
     isBase64Encoded: response.isBase64Encoded ?? false,
   };
 }

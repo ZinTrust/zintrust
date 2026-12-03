@@ -24,3 +24,8 @@ export const zinUri = (uri: string): string => {
   }
   return result;
 };
+
+export const uriHasParameters = (uri: string): boolean =>
+  zinUri(uri)
+    .split('/')
+    .some((segment) => segment.startsWith(':') && segment.length > 1);

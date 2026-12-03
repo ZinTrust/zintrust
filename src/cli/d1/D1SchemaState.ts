@@ -1,3 +1,5 @@
+import { toSafeString } from '@helper/index';
+
 type ColumnState = { name: string; type: string };
 type TableState = { name: string; columns: ColumnState[] };
 type ObjectState = { name: string; table: string };
@@ -310,7 +312,7 @@ const introspect = (state: SchemaState, sql: string, parameters: unknown[]): Row
       statement
     )
   ) {
-    const exists = state.tables.has(keyOf(String(parameters[0] ?? '')));
+    const exists = state.tables.has(keyOf(toSafeString(parameters[0] ?? '')));
     return exists ? [{ 1: 1 }] : [];
   }
 

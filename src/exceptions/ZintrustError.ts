@@ -4,6 +4,7 @@
  */
 
 import { Logger } from '@config/logger';
+import { toSafeString } from '@helper/index';
 
 export interface IZintrustError extends Error {
   statusCode: number;
@@ -216,7 +217,7 @@ function redactValue(value: unknown): string {
     return 'Object';
   }
 
-  return truncateString(String(value), MAX_LEN);
+  return truncateString(toSafeString(value), MAX_LEN);
 }
 
 /**

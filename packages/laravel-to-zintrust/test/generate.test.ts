@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { analyzeProject } from '../src/index.js';
 import {
   createMigrationPlan,
@@ -13,6 +15,16 @@ import {
   generateSchedules,
 } from '../src/generate/index.js';
 import { zinUri } from '../src/uri.js';
+import type { Manifest } from '../src/types.js';
+
+type GeneratedUserController = {
+  create: () => {
+    show: (
+      req: { getParams: () => Record<string, string> },
+      res: { json: (payload: unknown) => void }
+    ) => Promise<void>;
+  };
+};
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = path.join(here, 'fixtures', 'laravel-6');
@@ -95,6 +107,50 @@ describe('M2 generator', () => {
     const api = readFileSync(path.join(root, 'routes/api.ts'), 'utf8');
     expect(api).toContain("from './laravel'");
     expect(api).toContain('registerLaravelRoutes(router)');
+  });
+
+  it('passes custom route parameters through the generated show handler', async () => {
+    const root = makeTarget();
+    const manifest = analyzeProject(fixture);
+    const slugManifest: Manifest = {
+      ...manifest,
+      items: manifest.items.map((item) =>
+        item.kind === 'route' && item.details?.uri === '/users/{id}'
+          ? { ...item, details: { ...item.details, uri: '/users/{slug}' } }
+          : item
+      ),
+    };
+
+    generateRoutesAndControllers(slugManifest, root, false);
+    const routes = readFileSync(path.join(root, 'routes/laravel.ts'), 'utf8');
+    expect(routes).toContain(
+      "Router.get<MiddlewareKey>(router, '/users/:slug', userController.show)"
+    );
+
+    const controllerSource = readFileSync(
+      path.join(root, 'app/Controllers/UserController.ts'),
+      'utf8'
+    );
+    const compiled = transpileModule(controllerSource, {
+      compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
+    });
+    const generatedExports: { UserController?: GeneratedUserController } = {};
+    runInNewContext(compiled.outputText, {
+      exports: generatedExports,
+      require: () => ({}),
+    });
+
+    const controller = generatedExports.UserController;
+    expect(controller).toBeDefined();
+    if (controller === undefined) return;
+    const responses: unknown[] = [];
+    await controller
+      .create()
+      .show(
+        { getParams: () => ({ slug: 'alice' }) },
+        { json: (payload) => responses.push(payload) }
+      );
+    expect(responses).toEqual([{ data: { slug: 'alice' } }]);
   });
 
   it('generates jobs, workers and schedules', () => {

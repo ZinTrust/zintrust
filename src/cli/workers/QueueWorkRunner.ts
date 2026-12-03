@@ -9,7 +9,7 @@
  * - No changes needed - uses standard Queue API which is BullMQ-compatible
  */
 import type { QueueDriverName } from '@/config/type';
-import { isArray, isNonEmptyString } from '@/helper';
+import { isArray, isNonEmptyString, toSafeString } from '@/helper';
 import type { ReleaseCondition } from '@/types/Queue';
 import { Broadcast } from '@broadcast/Broadcast';
 import { Env } from '@config/env';
@@ -434,13 +434,13 @@ export const QueueWorkRunner = Object.freeze({
   },
 
   parseKind(value: unknown): QueueWorkKind {
-    const v = String(value ?? '')
+    const v = toSafeString(value ?? '')
       .trim()
       .toLowerCase();
     if (v === 'broadcast' || v === 'broad') return 'broadcast';
     if (v === 'notification' || v === 'notify') return 'notification';
     throw ErrorFactory.createCliError(
-      `Invalid kind '${String(value)}'. Expected 'broadcast' or 'notification'.`
+      `Invalid kind '${toSafeString(value)}'. Expected 'broadcast' or 'notification'.`
     );
   },
 });

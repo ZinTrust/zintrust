@@ -1,5 +1,5 @@
 import { ErrorFactory } from '@exceptions/ZintrustError';
-import { isObject, isString } from '@helper/index';
+import { isObject, isString, toSafeString } from '@helper/index';
 import { EncryptedEnvelope } from '@security/EncryptedEnvelope';
 import { type ISchema, Validator } from '@validation/Validator';
 
@@ -144,7 +144,7 @@ const coerceValue = (value: unknown, target: SecurePayloadCoercionType): unknown
   if (value === null || value === undefined) return value;
 
   if (target === 'string') {
-    return isString(value) ? value : String(value);
+    return isString(value) ? value : toSafeString(value);
   }
 
   if (target === 'number') {
