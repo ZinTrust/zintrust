@@ -76,4 +76,26 @@ describe('CsrfMiddleware (coverage)', () => {
       globalThis.WeakRef = realWeakRef;
     }
   });
+
+  it('disables cleanup for custom session managers without changing the shared manager', async () => {
+    const createSessionManager = vi.fn(() => createSessionManagerMock());
+    vi.doMock('@session/SessionManager', () => ({
+      SessionManager: {
+        create: createSessionManager,
+      },
+    }));
+
+    const { CsrfMiddleware } = await import('@middleware/CsrfMiddleware');
+
+    CsrfMiddleware.create();
+    CsrfMiddleware.create();
+    CsrfMiddleware.create({ session: { cookieName: 'APP_SESSION' } });
+
+    expect(createSessionManager).toHaveBeenCalledTimes(2);
+    expect(createSessionManager).toHaveBeenNthCalledWith(1);
+    expect(createSessionManager).toHaveBeenNthCalledWith(2, {
+      cookieName: 'APP_SESSION',
+      cleanupIntervalMs: 0,
+    });
+  });
 });

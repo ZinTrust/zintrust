@@ -19,6 +19,7 @@ import {
   SESSION_REGENERATE_LOCALS_KEY,
   SESSION_ROTATION_BASE_LOCALS_KEY,
   SessionManager,
+  type SessionManagerOptions,
 } from '@session/SessionManager';
 
 export interface CsrfOptions {
@@ -41,6 +42,8 @@ export interface CsrfOptions {
    * Append the Secure attribute to the CSRF cookie. Defaults to securityConfig.csrf.cookieSecure.
    */
   cookieSecure?: boolean;
+  /** Match SessionMiddleware's options when CSRF runs before a custom session middleware. */
+  session?: SessionManagerOptions;
   onFailure?: MiddlewareFailureResponder;
 }
 
@@ -81,6 +84,20 @@ const getSharedSessionManager = (): ReturnType<typeof SessionManager.create> => 
 
 const isSessionRotation = (value: unknown): value is () => Promise<string> =>
   typeof value === 'function';
+
+const resolveSessionId = async (
+  sessions: ReturnType<typeof SessionManager.create>,
+  req: IRequest,
+  res: IResponse
+): Promise<string> => {
+  if (
+    typeof res.locals[SESSION_ROTATION_BASE_LOCALS_KEY] === 'function' &&
+    typeof req.sessionId === 'string'
+  ) {
+    return req.sessionId;
+  }
+  return sessions.ensureSessionId(req, res);
+};
 
 const createSessionRotationHandler = (
   manager: ICsrfTokenManager,
@@ -153,7 +170,10 @@ export const CsrfMiddleware = Object.freeze({
     const cookieSecure = options.cookieSecure ?? securityConfig.csrf.cookieSecure;
     const skipMatchers = compileSkipPatterns(config.skipPaths);
     const manager = CsrfTokenManager.create();
-    const sessions = getSharedSessionManager();
+    const sessions =
+      options.session === undefined
+        ? getSharedSessionManager()
+        : SessionManager.create({ ...options.session, cleanupIntervalMs: 0 });
 
     ensureCleanupTimer();
 
@@ -189,7 +209,7 @@ export const CsrfMiddleware = Object.freeze({
 
       // Guarantee a session id exists and a session cookie is set if missing.
       // This allows CSRF tokens to be bound to a stable session identifier.
-      const sessionId = await sessions.ensureSessionId(req, res);
+      const sessionId = await resolveSessionId(sessions, req, res);
       res.locals[SESSION_REGENERATE_LOCALS_KEY] = createSessionRotationHandler(
         manager,
         sessions,

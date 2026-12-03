@@ -190,6 +190,65 @@ describe('CsrfMiddleware', () => {
     }
   );
 
+  it.each(['csrf-first', 'session-first'])(
+    'validates and rotates a custom session cookie with %s order',
+    async (order) => {
+      const sessionOptions = { cookieName: 'APP_SESSION', cleanupIntervalMs: 0 };
+      const csrf = CsrfMiddleware.create(
+        order === 'csrf-first' ? { session: sessionOptions } : {}
+      );
+      const session = SessionMiddleware.create(sessionOptions);
+      const run = async (handler: () => Promise<void>): Promise<void> => {
+        if (order === 'csrf-first') await csrf(req, res, () => session(req, res, handler));
+        else await session(req, res, () => csrf(req, res, handler));
+      };
+      requestHeaders.cookie = 'APP_SESSION=before-login; ZIN_SESSION_ID=unrelated';
+      req.context = {};
+      await run(next);
+      const oldToken = res.locals['csrfToken'] as string;
+      (req.getMethod as ReturnType<typeof vi.fn>).mockReturnValue('POST');
+      requestHeaders['x-csrf-token'] = oldToken;
+      requestHeaders.cookie = `APP_SESSION=before-login; ZIN_SESSION_ID=unrelated; XSRF-TOKEN=${oldToken}`;
+      req.sessionId = undefined;
+      req.context = {};
+      res.locals = {};
+      responseHeaders = {};
+      let newSessionId = '';
+      await run(async () => {
+        const rotate = res.locals[SESSION_REGENERATE_LOCALS_KEY] as () => Promise<string>;
+        newSessionId = await rotate();
+      });
+      const newToken = res.locals['csrfToken'] as string;
+      expect(newSessionId).not.toBe('');
+      expect(newToken).not.toBe(oldToken);
+      expect([responseHeaders['set-cookie']].flat()).toContainEqual(
+        expect.stringContaining(`APP_SESSION=${newSessionId}`)
+      );
+      expect([responseHeaders['set-cookie']].flat()).toContainEqual(
+        expect.stringContaining(`XSRF-TOKEN=${newToken}`)
+      );
+
+      requestHeaders.cookie = `APP_SESSION=${newSessionId}; ZIN_SESSION_ID=unrelated; XSRF-TOKEN=${newToken}`;
+      requestHeaders['x-csrf-token'] = newToken;
+      req.sessionId = undefined;
+      req.context = {};
+      res.locals = {};
+      next = vi.fn().mockResolvedValue(undefined);
+      await run(next);
+      expect(next).toHaveBeenCalledOnce();
+
+      requestHeaders.cookie = `APP_SESSION=before-login; XSRF-TOKEN=${oldToken}`;
+      requestHeaders['x-csrf-token'] = oldToken;
+      req.sessionId = undefined;
+      req.context = {};
+      res.locals = {};
+      next = vi.fn().mockResolvedValue(undefined);
+      await run(next);
+      expect(next).not.toHaveBeenCalled();
+      expect(res.setStatus).toHaveBeenCalledWith(403);
+    }
+  );
+
   it('should reject a CSRF cookie without an echoed header or body token', async () => {
     const middleware = CsrfMiddleware.create();
 
