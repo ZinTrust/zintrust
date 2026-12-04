@@ -60,6 +60,17 @@ jobs:
       - name: Run tests, lint and type-check
         run: npm run test:coverage && npm run lint:strict && npm run type-check
 
+      - name: Resolve next core version from npm
+        run: |
+          set -euo pipefail
+          CURRENT="$(node -p "require('./package.json').version")"
+          PUBLISHED="$(npm view @zintrust/core version)"
+          NEXT="$(node --input-type=module -e "const { getNextVersionFromPublished } = await import('./scripts/release/version-utils.mjs'); console.log(getNextVersionFromPublished(process.argv[1], process.argv[2]));" "$PUBLISHED" "$CURRENT")"
+          echo "core npm=${PUBLISHED} repo=${CURRENT} next=${NEXT}"
+          if [ "$NEXT" != "$CURRENT" ]; then
+            npm version "$NEXT" --no-git-tag-version --ignore-scripts --allow-same-version
+          fi
+
       - name: Build distribution (core only)
         run: npm run core:build:dist
 
@@ -236,8 +247,8 @@ jobs:
           fi
 
           echo "Failed packages to retry: $FAILED_DIRS"
-          echo "Waiting 60s for npm registry propagation..."
-          sleep 60
+          echo "Waiting 300s for npm registry propagation of the new core version..."
+          sleep 300
 
           npm run release:publish-packages -- --continue-on-error --only-unpublished --only "$FAILED_DIRS"
 
