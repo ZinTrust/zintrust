@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/core",
-  "version": "4.6.2",
+  "version": "4.7.1",
   "description": "Production-grade TypeScript backend framework for JavaScript",
   "homepage": "https://zintrust.com",
   "repository": {
