@@ -1,14 +1,39 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { prepareLaravelMcp } from '../ci/prepare-laravel-mcp.mjs';
 
 const PUBLISHER_VERSION = 'v1.8.1';
 const PUBLISHER_BASE_URL = `https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER_VERSION}`;
 const NPM_PACKAGE = '@zintrust/laravel-to-zintrust';
+const MCP_SERVER_NAME = 'io.github.ZinTrust/laravel-to-zintrust';
+const TOKEN_ENV_VAR = 'MCP_PUBLISHER_GITHUB_TOKEN';
+const DOWNLOAD_TIMEOUT_MS = 300_000;
+const DOWNLOAD_ATTEMPTS = 3;
+
+export function resolveGitHubLoginArgs(env = process.env) {
+  const token = env[TOKEN_ENV_VAR]?.trim();
+  if (!token) {
+    throw new Error(
+      `Missing ${TOKEN_ENV_VAR}: publishing ${MCP_SERVER_NAME} requires a classic GitHub PAT ` +
+        'with read:org (you must be an Owner of the organization). ' +
+        'Set it in the environment; do not pass it as a command-line argument.'
+    );
+  }
+
+  return ['login', 'github', '--token', token];
+}
+
+export function formatCommand(command, args) {
+  const safeArgs = args.map((arg, index) =>
+    args[index - 1] === '--token' || args[index - 1] === '--private-key' ? '<redacted>' : arg
+  );
+  return `${command} ${safeArgs.join(' ')}`;
+}
 
 export function getPublisherAssetName(platform = process.platform, arch = process.arch) {
   const os = platform === 'darwin' || platform === 'linux' ? platform : null;
@@ -22,7 +47,7 @@ export function getPublisherAssetName(platform = process.platform, arch = proces
 }
 
 export function parsePublishOptions(args) {
-  const options = { dryRun: false, version: process.env.RELEASE_VERSION };
+  const options = { dryRun: false, version: process.env.RELEASE_VERSION, publisherPath: undefined };
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -41,6 +66,15 @@ export function parsePublishOptions(args) {
     }
     if (argument.startsWith('--version=')) {
       options.version = argument.slice('--version='.length);
+      continue;
+    }
+    if (argument === '--publisher' || argument.startsWith('--publisher=')) {
+      const publisherPath = argument === '--publisher' ? args[index + 1] : argument.slice(12);
+      if (typeof publisherPath !== 'string' || publisherPath.length === 0) {
+        throw new Error('Missing value for --publisher');
+      }
+      options.publisherPath = publisherPath;
+      if (argument === '--publisher') index += 1;
       continue;
     }
     if (argument === '--help' || argument === '-h') {
@@ -74,26 +108,42 @@ function printHelp() {
       '',
       'Options:',
       '  --version <semver>  Publish a specific npm version (defaults to npm latest)',
+      '  --publisher <path>  Use an already downloaded mcp-publisher binary (skips download)',
       '  --dry-run           Validate metadata without authenticating or publishing',
       '  --help, -h          Show this help',
+      '',
+      `Environment: ${TOKEN_ENV_VAR} must contain a classic GitHub PAT with read:org.`,
+      'The interactive device login cannot prove organization ownership, so it cannot publish',
+      `${MCP_SERVER_NAME}. You must be an Owner of the ZinTrust organization.`,
       '',
     ].join('\n')
   );
 }
 
 async function download(url, outputPath) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-  if (!response.ok) {
-    throw new Error(`Download failed (${response.status}): ${url}`);
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} ${response.statusText}`);
+      }
+      await writeFile(outputPath, Buffer.from(await response.arrayBuffer()));
+      return;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (attempt === DOWNLOAD_ATTEMPTS) {
+        throw new Error(`Download failed after ${attempt} attempts (${url}): ${reason}`);
+      }
+      await setTimeout(1000 * attempt);
+    }
   }
-  await writeFile(outputPath, Buffer.from(await response.arrayBuffer()));
 }
 
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit', shell: false });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`Command failed (${result.status}): ${command} ${args.join(' ')}`);
+    throw new Error(`Command failed (${result.status}): ${formatCommand(command, args)}`);
   }
 }
 
@@ -121,8 +171,10 @@ export async function publishLaravelMcp({
   platform = process.platform,
   arch = process.arch,
   root = process.cwd(),
+  publisherPath: providedPublisher,
   fetchPublisher = download,
   runCommand = run,
+  prepareMetadata = prepareLaravelMcp,
 }) {
   const workspace = await mkdtemp(path.join(tmpdir(), 'zintrust-laravel-mcp-'));
 
@@ -131,17 +183,23 @@ export async function publishLaravelMcp({
     const archivePath = path.join(workspace, assetName);
     const checksumsPath = path.join(workspace, 'checksums.txt');
     const metadataPath = path.join(workspace, 'laravel-mcp-server.json');
-    const publisherPath = path.join(workspace, 'mcp-publisher');
+    const publisherPath = providedPublisher
+      ? path.resolve(root, providedPublisher)
+      : path.join(workspace, 'mcp-publisher');
 
     process.stdout.write(
       `Preparing ${NPM_PACKAGE}@${version} with mcp-publisher ${PUBLISHER_VERSION}\n`
     );
-    await fetchPublisher(`${PUBLISHER_BASE_URL}/${assetName}`, archivePath);
-    await fetchPublisher(`${PUBLISHER_BASE_URL}/registry_1.8.1_checksums.txt`, checksumsPath);
-    await verifyChecksum(archivePath, checksumsPath, assetName);
-    runCommand('tar', ['-xzf', archivePath, '-C', workspace, 'mcp-publisher'], root);
+    if (providedPublisher) {
+      await access(publisherPath);
+    } else {
+      await fetchPublisher(`${PUBLISHER_BASE_URL}/${assetName}`, archivePath);
+      await fetchPublisher(`${PUBLISHER_BASE_URL}/registry_1.8.1_checksums.txt`, checksumsPath);
+      await verifyChecksum(archivePath, checksumsPath, assetName);
+      runCommand('tar', ['-xzf', archivePath, '-C', workspace, 'mcp-publisher'], root);
+    }
 
-    await prepareLaravelMcp({ version, outputPath: metadataPath, root });
+    await prepareMetadata({ version, outputPath: metadataPath, root });
     runCommand(publisherPath, ['validate', metadataPath], root);
 
     if (dryRun) {
@@ -151,7 +209,7 @@ export async function publishLaravelMcp({
       return;
     }
 
-    runCommand(publisherPath, ['login', 'github'], root);
+    runCommand(publisherPath, resolveGitHubLoginArgs(), root);
     runCommand(publisherPath, ['publish', metadataPath], root);
   } finally {
     await rm(workspace, { recursive: true, force: true });
@@ -166,7 +224,7 @@ async function main() {
   }
 
   const version = resolveReleaseVersion(options.version);
-  await publishLaravelMcp({ version, dryRun: options.dryRun });
+  await publishLaravelMcp({ version, dryRun: options.dryRun, publisherPath: options.publisherPath });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
