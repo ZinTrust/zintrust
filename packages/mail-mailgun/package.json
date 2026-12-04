@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/mail-mailgun",
-  "version": "4.6.1",
+  "version": "4.7.1",
   "description": "Mailgun mail driver for ZinTrust.",
   "private": false,
   "type": "module",

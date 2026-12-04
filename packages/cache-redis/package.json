@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/cache-redis",
-  "version": "4.6.1",
+  "version": "4.7.1",
   "description": "Redis cache driver for ZinTrust.",
   "private": false,
   "type": "module",
@@ -23,7 +23,7 @@
     "node": ">=20.0.0"
   },
   "peerDependencies": {
-    "@zintrust/core": ">=4.6.1"
+    "@zintrust/core": "*"
   },
   "publishConfig": {
     "access": "public"

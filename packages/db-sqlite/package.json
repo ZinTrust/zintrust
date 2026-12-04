@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/db-sqlite",
-  "version": "4.6.1",
+  "version": "4.7.1",
   "description": "SQLite database adapter for ZinTrust.",
   "private": false,
   "type": "module",
