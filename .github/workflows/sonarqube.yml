@@ -184,7 +184,7 @@ jobs:
             status="${{ steps.quality_gate.outputs.quality-gate-status }}"
           fi
           echo "Quality gate status: $status"
-          if [ "$status" != "PASSED" ]; then
+          if [ "$status" != "OK" ] && [ "$status" != "PASSED" ]; then
             echo "✖ Quality Gate has FAILED."
             exit 1
           fi
