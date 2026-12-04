@@ -3,6 +3,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prepareLaravelMcp } from '../../../scripts/ci/prepare-laravel-mcp.mjs';
+import {
+  getPublisherAssetName,
+  parsePublishOptions,
+  resolveReleaseVersion,
+} from '../../../scripts/release/publish-laravel-mcp.mjs';
 
 const directories: string[] = [];
 const version = '4.99.2';
@@ -79,5 +84,34 @@ describe('Laravel MCP release preparation', () => {
     })).rejects.toThrow('Publish a new npm version first');
     expect(fetchMetadata).toHaveBeenCalledTimes(6);
     expect(wait).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('Laravel MCP local publisher', () => {
+  it.each([
+    ['darwin', 'arm64', 'mcp-publisher_darwin_arm64.tar.gz'],
+    ['darwin', 'x64', 'mcp-publisher_darwin_amd64.tar.gz'],
+    ['linux', 'arm64', 'mcp-publisher_linux_arm64.tar.gz'],
+    ['linux', 'x64', 'mcp-publisher_linux_amd64.tar.gz'],
+  ])('selects the publisher asset for %s/%s', (platform, arch, expected) => {
+    expect(getPublisherAssetName(platform, arch)).toBe(expected);
+  });
+
+  it('rejects unsupported platforms explicitly', () => {
+    expect(() => getPublisherAssetName('win32', 'x64')).toThrow('Unsupported platform');
+  });
+
+  it('defaults to the latest published npm version and supports overrides', () => {
+    const latest = vi.fn(() => '4.7.2');
+    expect(resolveReleaseVersion(undefined, latest)).toBe('4.7.2');
+    expect(latest).toHaveBeenCalledOnce();
+    expect(resolveReleaseVersion('4.7.3', latest)).toBe('4.7.3');
+  });
+
+  it('parses dry-run and version options', () => {
+    expect(parsePublishOptions(['--dry-run', '--version', '4.7.2'])).toMatchObject({
+      dryRun: true,
+      version: '4.7.2',
+    });
   });
 });

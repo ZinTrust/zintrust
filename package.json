@@ -333,6 +333,7 @@
     "check-up:check": "npx npm-check-updates --legacy-peer-deps",
     "pub": "npm run core:build:dist && npm publish ./dist --access public",
     "pub:ci": "npm run release:update-deps && npm run core:build:dist && npm publish ./dist --access public",
+    "pub:lara:mcp": "node scripts/release/publish-laravel-mcp.mjs",
     "push:docker": "npm run docker:push --",
     "rebuild:bcrypt": "npm rebuild bcrypt",
     "rebuild:native": "npm rebuild bcrypt better-sqlite3",
