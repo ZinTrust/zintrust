@@ -45,6 +45,10 @@ describe('cache-redis release build', () => {
             NODE_AUTH_TOKEN: '',
             npm_config_registry: 'http://127.0.0.1:9',
             npm_config_userconfig: path.join(fixture, '.npmrc'),
+            npm_config_fetch_retries: '0',
+            npm_config_fetch_timeout: '1000',
+            npm_config_fetch_retry_maxtimeout: '1000',
+            npm_config_fetch_retry_mintimeout: '100',
           },
         }
       );
