@@ -309,7 +309,11 @@ async function assertCoreShimHasRequiredExports() {
     'workers.d.ts': ['export declare const workersConfig: any;'],
     'trace.d.ts': ['export declare const ShutdownTrace: {'],
     'cloudflare.d.ts': ['export declare const Cloudflare: any;'],
-    'redis.d.ts': ['export declare function createRedisConnection(...args: any[]): any;'],
+    'redis.d.ts': [
+      'export declare function createRedisConnection(...args: any[]): any;',
+      'export declare const RATE_LIMIT_CONSUME_SCRIPT: string;',
+      'export declare function parseRateLimitState(value: unknown): { count: number; resetTime: number };',
+    ],
     'helper.d.ts': [
       'export declare function isArray(value: unknown): value is unknown[];',
       'export declare function isObject(value: unknown): value is Record<string, unknown>;',
@@ -1367,6 +1371,8 @@ export type RedisTransportOptions = any;
 export declare const RedisKeys: any;
 export declare function createRedisConnection(...args: any[]): any;
 export declare function getBullMQSafeQueueName(name?: string): string;
+export declare const RATE_LIMIT_CONSUME_SCRIPT: string;
+export declare function parseRateLimitState(value: unknown): { count: number; resetTime: number };
 `;
   await fs.writeFile(path.join(shimDir, 'redis.d.ts'), redisDts);
 
