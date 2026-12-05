@@ -3,6 +3,7 @@
  * Wraps Node.js IncomingMessage with additional utilities
  */
 
+import { ErrorFactory } from '@exceptions/ZintrustError';
 import type { FileUploadOptions, IFileUploadHandler, UploadedFile } from '@http/FileUpload';
 import { FileUpload } from '@http/FileUpload';
 import type * as http from '@node-singletons/http';
@@ -45,10 +46,14 @@ export interface IRequest {
   fileUpload(): IFileUploadHandler;
 
   /**
-   * Unified data access
-   * Returns merged object from Body > Path Params > Query Params
+   * Unified data access over the merged request data (Body > Path Params > Query Params).
+   * With no selector, returns the cached merged object. A string selector returns that
+   * value (or `undefined`); an array selector returns only the named keys, including
+   * missing keys with an `undefined` value.
    */
   data(): Record<string, unknown>;
+  data(key: string): unknown;
+  data<TKey extends string>(keys: readonly TKey[]): Record<TKey, unknown>;
 
   /**
    * Get specific field from unified data
@@ -107,7 +112,12 @@ const parseQuery = (urlStr: string): Record<string, string | string[]> => {
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+
+  const prototype = Reflect.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 };
 
 const toBodyRecord = (value: unknown): Record<string, unknown> => {
@@ -329,22 +339,63 @@ function createDataHelpers(
   state: RequestState,
   query: Record<string, string | string[]>
 ): {
-  data: () => Record<string, unknown>;
+  data: {
+    (): Record<string, unknown>;
+    (key: string): unknown;
+    <TKey extends string>(keys: readonly TKey[]): Record<TKey, unknown>;
+  };
   get: <T>(key: string, defaultValue?: T) => T;
 } {
+  const getAllData = (): Record<string, unknown> => {
+    state._cachedData ??= {
+      ...query,
+      ...state.params,
+      ...state.bodyRecord,
+    };
+    return state._cachedData;
+  };
+
+  function data(): Record<string, unknown>;
+  function data(key: string): unknown;
+  function data<TKey extends string>(keys: readonly TKey[]): Record<TKey, unknown>;
+  function data(selector?: string | readonly string[]): unknown {
+    const allData = getAllData();
+    const getValue = (key: string): unknown =>
+      Object.hasOwn(allData, key) ? allData[key] : undefined;
+
+    if (selector === undefined) {
+      return allData;
+    }
+
+    if (typeof selector === 'string') {
+      return getValue(selector);
+    }
+
+    if (!Array.isArray(selector)) {
+      throw ErrorFactory.createGeneralError(
+        'req.data() selector must be a string or an array of strings'
+      );
+    }
+
+    const keys: string[] = [];
+    for (const key of selector) {
+      if (typeof key !== 'string') {
+        throw ErrorFactory.createGeneralError(
+          'req.data() selector must be a string or an array of strings'
+        );
+      }
+      keys.push(key);
+    }
+
+    const entries = keys.map((key): [string, unknown] => [key, getValue(key)]);
+    return Object.fromEntries(entries);
+  }
+
   return {
-    data(): Record<string, unknown> {
-      // Precedence: Body > Path Params > Query Params
-      state._cachedData ??= {
-        ...query,
-        ...state.params,
-        ...state.bodyRecord,
-      };
-      return state._cachedData;
-    },
+    data,
     get<T = unknown>(key: string, defaultValue?: T): T {
-      const data = this.data();
-      return (data[key] as T) ?? (defaultValue as T);
+      const allData = getAllData();
+      return (allData[key] as T) ?? (defaultValue as T);
     },
   };
 }
