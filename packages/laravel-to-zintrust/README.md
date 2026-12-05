@@ -22,6 +22,8 @@ No global installation is required. The MCP client starts the server with:
 npx -y @zintrust/laravel-to-zintrust
 ```
 
+The public MCP Registry listing is `io.github.ZinTrust/laravel-to-zintrust` (<https://registry.modelcontextprotocol.io/?q=laravel-to-zintrust>).
+
 The command starts a **stdio MCP server**, not an interactive migration wizard. It can appear idle when run in a terminal because it is waiting for MCP messages. Pass the Laravel path as a tool argument, not as a command-line argument.
 
 For reproducible installations, replace the package argument with `@zintrust/laravel-to-zintrust@<version>` using a published version you have reviewed.

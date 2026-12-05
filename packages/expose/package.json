@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/expose",
-  "version": "4.7.1",
+  "version": "4.9.1",
   "description": "ZinTrust local tunnel exposure package",
   "private": false,
   "type": "module",

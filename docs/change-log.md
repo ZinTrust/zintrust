@@ -1,3 +1,9 @@
+# 2026-12-05
+
+## Developer experience
+
+- `req.data()` now accepts a single key or an array of keys in addition to returning the full merged request data. Documented the selector, body-source, and caching contract, and added focused unit tests for precedence, missing/duplicate/empty keys, prototype-like keys, invalid selectors, cache invalidation, and typed retrieval.
+
 # 2026-11-27
 
 ## Reliability, CI and coverage
