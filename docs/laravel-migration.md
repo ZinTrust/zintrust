@@ -32,8 +32,10 @@ Every artifact carries a confidence level, a source snippet, a target path, a pl
 Use Node.js 22.12 or newer. No source checkout or global installation is required:
 
 ```bash
-claude mcp add laravel-to-zintrust -- npx -y @zintrust/laravel-to-zintrust
+claude mcp add laravel-to-zintrust -- npx -y @zintrust/laravel-to-zintrust@4.7.3
 ```
+
+The public MCP Registry listing is `io.github.ZinTrust/laravel-to-zintrust` version `4.7.3`, viewable at <https://registry.modelcontextprotocol.io/?q=laravel-to-zintrust>.
 
 For Claude Desktop or Cursor (`.cursor/mcp.json`), use:
 

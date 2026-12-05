@@ -19,7 +19,7 @@ export async function prepareLaravelMcp({
   const npmPackage = server.packages?.[0];
   if (
     server.name !== pkg.mcpName ||
-    !server.name?.startsWith('io.github.zintrust/') ||
+    !server.name?.startsWith('io.github.ZinTrust/') ||
     server.packages?.length !== 1 ||
     npmPackage.registryType !== 'npm' ||
     npmPackage.identifier !== pkg.name ||

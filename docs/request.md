@@ -193,7 +193,30 @@ ZinTrust provides a unified, priority-based API for accessing request data, elim
 
 The `req.data()` method returns a single object containing all input data, merged with strict precedence.
 
-That contract also holds when the runtime adapter has already populated the raw request payload in `req.context`. The core body parser now applies the same parse-and-set path in both cases, so `req.getBody()`, `req.data()`, and `req.get(key)` stay aligned instead of drifting across runtimes.
+That contract also holds when the runtime adapter has already populated the raw request payload in `req.context`. The core body parser now applies the same parse-and-set path in both cases, so `req.getBody()`, `req.data()`, and `req.get(key)` read from the same body state in both runtimes.
+
+`req.data()` accepts an optional selector. All three forms read the same merged data and use
+the same precedence rules below:
+
+- `req.data(key)` returns the resolved value, or `undefined` when the key is absent. The return
+  type is `unknown`; narrow it, or use `req.get<T>(key, defaultValue)` for typed access with a
+  default.
+- `req.data([key1, key2])` returns an object containing only the named keys. Missing keys are
+  included with an `undefined` value, duplicate keys keep the last value, and an empty array
+  returns `{}`.
+- `req.data()` returns the merged object itself. It contains body, path/route parameter, and
+  query values only; headers, cookies, files, `req.context`, and `req.validated` are not included.
+
+```typescript
+const test = req.data('test'); // unknown: the resolved value, or undefined
+const selected = req.data(['test', 'status']); // { test: unknown, status: unknown }
+const all = req.data(); // Merged plain-object body, route, and query values
+```
+
+Body values are merged only when the body is a plain object (an ordinary object or a
+null-prototype object). Arrays, class instances, text strings, and raw byte payloads are still
+available through `req.getBody()` but are not added to `req.data()`. Query values keep their
+parsed types (`string` or `string[]`); they are not coerced.
 
 #### Precedence Rules (High to Low)
 
@@ -224,6 +247,8 @@ async function toggleWorker(req: IRequest, res: IResponse) {
 ### Helper: `req.get()`
 
 For convenience, you can retrieve a specific field directly, with an optional default value.
+Unlike `req.data(key)`, which returns the raw value, `req.get()` falls back to the default only
+for `null` and `undefined`; falsy values such as `0`, `false`, and `''` are preserved.
 
 ```typescript
 // Type-safe retrieval
@@ -283,9 +308,13 @@ const enabled = req.get('enabled');
 
 The unified data object is **cached per-request**.
 
-- The first call to `req.data()` or `req.get()` performs the merge.
-- Subsequent calls return the cached object instantly.
-- The cache is automatically invalidated if you manually modify `req.params` or call `req.setBody()`.
+- The first call to `req.data()` or `req.get()` performs the merge; both share the same object.
+- Repeated `req.data()` calls return the same object reference. Treat it as read-only: mutating
+  it changes what later calls see.
+- `req.setParams(...)` and `req.setBody(...)` update internal request state and invalidate the
+  cache. Direct assignment to `req.params` or `req.body` does not update that internal state;
+  in-place mutation can also leave cached data stale. Use `req.setParams(...)` and
+  `req.setBody(...)` to change these values.
 
 ### Type Safety
 

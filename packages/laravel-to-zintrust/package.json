@@ -1,8 +1,8 @@
 {
   "name": "@zintrust/laravel-to-zintrust",
-  "version": "4.7.1",
+  "version": "4.9.1",
   "description": "Local Laravel analyzer and reviewable code-generation MCP tools for migrating to ZinTrust",
-  "mcpName": "io.github.zintrust/laravel-to-zintrust",
+  "mcpName": "io.github.ZinTrust/laravel-to-zintrust",
   "license": "MIT",
   "repository": {
     "type": "git",

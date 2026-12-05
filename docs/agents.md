@@ -648,3 +648,15 @@ Do not:
 - Skip QA because the change looks small.
 
 When unsure about an API, check the linked docs above before writing code.
+
+---
+
+## 17. Laravel migration MCP
+
+For Laravel → ZinTrust migrations, agents can use the published local MCP server `@zintrust/laravel-to-zintrust` (registry name `io.github.ZinTrust/laravel-to-zintrust`, version `4.7.3`). It analyzes a Laravel repository without modifying it and generates reviewable scaffolds into a separate ZinTrust app.
+
+```bash
+claude mcp add laravel-to-zintrust -- npx -y @zintrust/laravel-to-zintrust@4.7.3
+```
+
+The registry listing is at <https://registry.modelcontextprotocol.io/?q=laravel-to-zintrust>. See [laravel-migration](/laravel-migration) for tool arguments, safety boundaries, and the migration workflow. Generated code is a starting point and requires developer review.
