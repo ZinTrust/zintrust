@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/zedgi",
-  "version": "4.9.1",
+  "version": "5.0.1",
   "description": "Zedgi HTTPS transport drivers for ZinTrust cache, database, and queue.",
   "private": false,
   "type": "module",
