@@ -1,6 +1,6 @@
 {
   "name": "zintrust-mcp",
-  "version": "4.9.1",
+  "version": "5.0.1",
   "private": true,
   "scripts": {
     "deploy": "wrangler deploy",

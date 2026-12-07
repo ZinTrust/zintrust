@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/db-sqlserver",
-  "version": "4.9.1",
+  "version": "5.0.1",
   "description": "SQL Server database adapter for ZinTrust.",
   "private": false,
   "type": "module",

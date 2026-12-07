@@ -476,7 +476,7 @@ Redis RPC only becomes active when **both** `USE_REDIS_PROXY=true` and `REDIS_RP
 | `SENSITIVE_FIELDS`  | empty                  | Comma-separated extra keys to redact in logs.         |
 | `DISABLE_LOGGING`   | `false`                | Disable logging entirely.                             |
 | `LOG_HTTP_REQUEST`  | `true`                 | Enable request logging middleware.                    |
-| `LOG_COLOR`         | `true`                 | ANSI color output policy: `true`, `auto`, or `false`. |
+| `LOG_COLOR`         | `true`                 | ANSI color policy: `true`, `auto`, or `false` (ignored in Workers). |
 | `LOG_COLOR_THEME`   | `arctic`               | Request-log color palette for text logs.              |
 | `NO_COLOR`          | empty                  | Disable ANSI colors regardless of `LOG_COLOR`.        |
 | `LOG_TO_FILE`       | `false`                | Enable file logging output.                           |

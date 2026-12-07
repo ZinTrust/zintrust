@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/core",
-  "version": "4.9.1",
+  "version": "5.0.1",
   "description": "Production-grade TypeScript backend framework for JavaScript",
   "homepage": "https://zintrust.com",
   "repository": {
@@ -391,7 +391,7 @@
     "protobufjs": "^7.6.5",
     "picomatch": "^4.0.4",
     "cross-spawn": "^7.1.2",
-    "glob": "^11.1.0",
+    "glob": "^14.0.6",
     "minimatch": "^11.0.8",
     "terser": "^5.51.3",
     "rollup": "^4.59.0",

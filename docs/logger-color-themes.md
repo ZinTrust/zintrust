@@ -15,7 +15,9 @@ LOG_COLOR_THEME=arctic
 - `LOG_COLOR_THEME` accepts `arctic`, `sharp-ops`, `soft-contrast`, `neon-grid`, and `production-safe`.
 - Invalid values fall back to `arctic`.
 - `LOG_COLOR` still controls whether ANSI color codes are emitted at all. The runtime fallback is `true`, and you can still use `auto` or `false`/`never` when needed.
+- Cloudflare Workers (`zin s --wg`) always emits plain text: wrangler escapes ANSI control characters into literal `\u001b` text, so `LOG_COLOR` cannot force colors there.
 - JSON logs and file logs stay uncolored.
+- `[DEBUG]` uses soft pink (256-color `38;5;211`) in every theme so it stands out from gray/white terminal text.
 
 ## Shared Request Example
 
@@ -38,21 +40,22 @@ All five themes color the same request log structure:
 LOG_COLOR_THEME=arctic
 ```
 
-Default palette for ZinTrust. It uses colder cyan and blue separation, stronger green success markers, a softer ice-blue path, and a visible but still secondary request id so long-running backend sessions stay readable.
+Default palette for ZinTrust. It uses standard (non-bright) colors with bold reserved for the level tag and status summary, so a request line stays readable instead of becoming a wall of bright text. The route itself is left in the terminal's default text color, and the request id is a quiet secondary gray.
 
 | Segment             | Color intent                  |
 | ------------------- | ----------------------------- |
-| `[INFO]`            | bright cyan                   |
-| `GET`               | bright blue                   |
-| `POST`              | bright green                  |
-| `PUT`               | bright yellow                 |
-| `DELETE`            | bright red                    |
-| `OPTIONS` / `419`   | bright magenta                |
-| `200` / `201`       | bright green                  |
-| `401` / `404`       | yellow                        |
-| `500`               | bright red                    |
+| `[INFO]`            | bold cyan                     |
+| `GET`               | blue                          |
+| `POST`              | green                         |
+| `PUT`               | yellow                        |
+| `DELETE`            | red                           |
+| `OPTIONS` / `419`   | magenta                       |
+| `200` / `201`       | bold green                    |
+| `401` / `404`       | bold yellow                   |
+| `500`               | bold red                      |
+| route path          | terminal default (uncolored)  |
 | `(18ms ... 1042ms)` | cyan to blue to yellow to red |
-| `[requestId=...]`   | dim cyan                      |
+| `[requestId=...]`   | gray                          |
 
 ### Sharp Ops
 

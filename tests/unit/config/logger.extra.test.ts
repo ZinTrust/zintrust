@@ -6,6 +6,7 @@ const mockState = vi.hoisted(() => ({
     values: new Map<string, unknown>(),
     bools: new Map<string, boolean>(),
     throwingBoolKeys: new Set<string>(),
+    isCloudflare: false,
   },
   kvSpy: vi.fn(),
   slackSpy: vi.fn(),
@@ -38,6 +39,10 @@ vi.mock('@config/env', () => ({
   },
 }));
 
+vi.mock('@runtime/detectRuntime', () => ({
+  detectRuntime: () => ({ isCloudflare: mockState.env.isCloudflare }),
+}));
+
 vi.mock('@config/logging/KvLogger', () => ({
   KvLogger: {
     enqueue: (...args: unknown[]) => mockState.kvSpy(...args),
@@ -66,6 +71,7 @@ const resetEnvMock = (): void => {
   mockState.env.values.clear();
   mockState.env.bools.clear();
   mockState.env.throwingBoolKeys.clear();
+  mockState.env.isCloudflare = false;
 };
 
 const setEnvValue = (key: string, value: unknown): void => {
@@ -230,11 +236,47 @@ describe('Logger additional branches', () => {
     Logger.info('[GET] /health 200 OK (14ms) [requestId=req-default]');
 
     const rendered = (consoleLogSpy.mock.calls[0]?.[0] ?? '') as string;
-    expect(rendered).toContain('\u001b[1m\u001b[96m[INFO]\u001b[0m');
-    expect(rendered).toContain('\u001b[1m\u001b[94m[GET]\u001b[0m');
-    expect(rendered).toContain('\u001b[1m\u001b[97m/health\u001b[0m');
-    expect(rendered).toContain('\u001b[1m\u001b[92m200 OK\u001b[0m');
-    expect(rendered).toContain('\u001b[2m\u001b[97m[requestId=req-default]\u001b[0m');
+    expect(rendered).toContain('\u001b[1m\u001b[36m[INFO]\u001b[0m');
+    expect(rendered).toContain('\u001b[34m[GET]\u001b[0m');
+    expect(rendered).toContain(' /health ');
+    expect(rendered).not.toContain('\u001b[97m');
+    expect(rendered).toContain('\u001b[1m\u001b[32m200 OK\u001b[0m');
+    expect(rendered).toContain('\u001b[90m[requestId=req-default]\u001b[0m');
+  });
+
+  it('keeps the default arctic palette calm and hierarchic', async () => {
+    setEnvValue('LOG_FORMAT', 'text');
+    setEnvValue('LOG_COLOR', 'always');
+
+    const Logger = await loadLogger();
+
+    Logger.info('[GET] /health 200 OK (14ms) [requestId=req-calm]');
+
+    const rendered = (consoleLogSpy.mock.calls[0]?.[0] ?? '') as string;
+    // No saturated bright SGR codes or dim-white metadata in the default theme.
+    for (const code of ['91', '92', '93', '94', '95', '96', '97']) {
+      expect(rendered).not.toContain(`\u001b[${code}m`);
+    }
+    expect(rendered).not.toContain('\u001b[2m\u001b[97m');
+    // Bold is limited to the level tag and the status summary.
+    expect(rendered.split('\u001b[1m')).toHaveLength(3);
+    expect(rendered).toContain('\u001b[36m(14ms)\u001b[0m');
+  });
+
+  it('colors DEBUG messages soft pink in every theme', async () => {
+    setEnvValue('LOG_FORMAT', 'text');
+    setEnvValue('LOG_COLOR', 'always');
+
+    const Logger = await loadLogger();
+    const themes = ['arctic', 'sharp-ops', 'soft-contrast', 'neon-grid', 'production-safe'];
+
+    for (const [index, theme] of themes.entries()) {
+      setEnvValue('LOG_COLOR_THEME', theme);
+      Logger.debug(`pink-debug-${theme}`);
+
+      const rendered = (consoleDebugSpy.mock.calls[index]?.[0] ?? '') as string;
+      expect(rendered).toContain('\u001b[38;5;211m[DEBUG]\u001b[0m');
+    }
   });
 
   it('switches request-log colors when LOG_COLOR_THEME is set', async () => {
@@ -327,5 +369,21 @@ describe('Logger additional branches', () => {
 
     const rendered = (consoleLogSpy.mock.calls[0]?.[0] ?? '') as string;
     expect(rendered).not.toContain('\u001b[');
+  });
+
+  it('suppresses ANSI colors in Workers even when LOG_COLOR is always', async () => {
+    setEnvValue('LOG_FORMAT', 'text');
+    setEnvValue('LOG_COLOR', 'always');
+    mockState.env.isCloudflare = true;
+
+    const Logger = await loadLogger();
+
+    Logger.info('[GET] /health 200 OK (5ms) [requestId=req-worker]');
+    Logger.debug('worker-debug');
+
+    const infoLine = (consoleLogSpy.mock.calls[0]?.[0] ?? '') as string;
+    const debugLine = (consoleDebugSpy.mock.calls[0]?.[0] ?? '') as string;
+    expect(infoLine).toBe('[INFO] [GET] /health 200 OK (5ms) [requestId=req-worker]');
+    expect(debugLine).toBe('[DEBUG] worker-debug');
   });
 });
