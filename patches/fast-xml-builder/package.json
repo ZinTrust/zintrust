@@ -78,6 +78,7 @@
   },
   "overrides": {
     "minimatch": "^11.0.8",
+    "glob": "^14.0.6",
     "cross-spawn": "^7.1.2",
     "terser": "^5.51.3",
     "baseline-browser-mapping": "^2.11.0",
