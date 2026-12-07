@@ -7,6 +7,7 @@ import { isNonEmptyString } from '@/helper';
 import { appConfig } from '@config/app';
 import { Env } from '@config/env';
 import type { LogLevel } from '@config/type';
+import { detectRuntime } from '@runtime/detectRuntime';
 
 interface ILogger {
   debug(message: string, data?: unknown, category?: string): void;
@@ -70,6 +71,7 @@ const ANSI = Object.freeze({
   cyan: '\u001b[36m',
   brightCyan: '\u001b[96m',
   white: '\u001b[97m',
+  pink: '\u001b[38;5;211m',
 });
 
 type LoggerColorThemeName =
@@ -105,44 +107,46 @@ type RequestLogColorTheme = Readonly<{
 const REQUEST_LOG_COLOR_THEMES: Readonly<Record<LoggerColorThemeName, RequestLogColorTheme>> =
   Object.freeze({
     arctic: Object.freeze({
+      // Bold is reserved for the level tag and the status so a request line
+      // keeps a clear reading order instead of turning into a wall of bright text.
       level: Object.freeze({
-        debug: ANSI.gray,
-        info: `${ANSI.bold}${ANSI.brightCyan}`,
-        warn: `${ANSI.bold}${ANSI.brightYellow}`,
-        error: `${ANSI.bold}${ANSI.brightRed}`,
-        fatal: `${ANSI.bold}${ANSI.brightMagenta}`,
+        debug: ANSI.pink,
+        info: `${ANSI.bold}${ANSI.cyan}`,
+        warn: `${ANSI.bold}${ANSI.yellow}`,
+        error: `${ANSI.bold}${ANSI.red}`,
+        fatal: `${ANSI.bold}${ANSI.magenta}`,
       }),
       method: Object.freeze({
-        GET: `${ANSI.bold}${ANSI.brightBlue}`,
-        POST: `${ANSI.bold}${ANSI.brightGreen}`,
-        PUT: `${ANSI.bold}${ANSI.brightYellow}`,
-        PATCH: `${ANSI.bold}${ANSI.brightMagenta}`,
-        DELETE: `${ANSI.bold}${ANSI.brightRed}`,
-        HEAD: `${ANSI.bold}${ANSI.cyan}`,
-        OPTIONS: `${ANSI.bold}${ANSI.brightMagenta}`,
+        GET: ANSI.blue,
+        POST: ANSI.green,
+        PUT: ANSI.yellow,
+        PATCH: ANSI.magenta,
+        DELETE: ANSI.red,
+        HEAD: ANSI.cyan,
+        OPTIONS: ANSI.magenta,
       }),
-      methodFallback: `${ANSI.bold}${ANSI.white}`,
-      path: `${ANSI.bold}${ANSI.white}`,
+      methodFallback: ANSI.white,
+      path: '',
       status: Object.freeze({
-        success: `${ANSI.bold}${ANSI.brightGreen}`,
-        redirect: `${ANSI.bold}${ANSI.cyan}`,
+        success: `${ANSI.bold}${ANSI.green}`,
+        redirect: ANSI.cyan,
         warn: `${ANSI.bold}${ANSI.yellow}`,
-        special: `${ANSI.bold}${ANSI.brightMagenta}`,
-        error: `${ANSI.bold}${ANSI.brightRed}`,
-        fallback: `${ANSI.bold}${ANSI.white}`,
+        special: `${ANSI.bold}${ANSI.magenta}`,
+        error: `${ANSI.bold}${ANSI.red}`,
+        fallback: ANSI.white,
       }),
       duration: Object.freeze({
-        fast: `${ANSI.bold}${ANSI.cyan}`,
-        steady: `${ANSI.bold}${ANSI.brightBlue}`,
-        elevated: `${ANSI.bold}${ANSI.brightYellow}`,
+        fast: ANSI.cyan,
+        steady: ANSI.blue,
+        elevated: ANSI.yellow,
         slow: `${ANSI.bold}${ANSI.yellow}`,
-        critical: `${ANSI.bold}${ANSI.brightRed}`,
+        critical: `${ANSI.bold}${ANSI.red}`,
       }),
-      meta: `${ANSI.dim}${ANSI.white}`,
+      meta: ANSI.gray,
     }),
     'sharp-ops': Object.freeze({
       level: Object.freeze({
-        debug: ANSI.gray,
+        debug: ANSI.pink,
         info: `${ANSI.bold}${ANSI.cyan}`,
         warn: `${ANSI.bold}${ANSI.yellow}`,
         error: `${ANSI.bold}${ANSI.red}`,
@@ -178,7 +182,7 @@ const REQUEST_LOG_COLOR_THEMES: Readonly<Record<LoggerColorThemeName, RequestLog
     }),
     'soft-contrast': Object.freeze({
       level: Object.freeze({
-        debug: ANSI.gray,
+        debug: ANSI.pink,
         info: `${ANSI.bold}${ANSI.white}`,
         warn: `${ANSI.bold}${ANSI.yellow}`,
         error: `${ANSI.bold}${ANSI.red}`,
@@ -214,7 +218,7 @@ const REQUEST_LOG_COLOR_THEMES: Readonly<Record<LoggerColorThemeName, RequestLog
     }),
     'neon-grid': Object.freeze({
       level: Object.freeze({
-        debug: ANSI.gray,
+        debug: ANSI.pink,
         info: `${ANSI.bold}${ANSI.cyan}`,
         warn: `${ANSI.bold}${ANSI.brightYellow}`,
         error: `${ANSI.bold}${ANSI.brightRed}`,
@@ -250,7 +254,7 @@ const REQUEST_LOG_COLOR_THEMES: Readonly<Record<LoggerColorThemeName, RequestLog
     }),
     'production-safe': Object.freeze({
       level: Object.freeze({
-        debug: ANSI.gray,
+        debug: ANSI.pink,
         info: `${ANSI.bold}${ANSI.blue}`,
         warn: `${ANSI.bold}${ANSI.yellow}`,
         error: `${ANSI.bold}${ANSI.red}`,
@@ -320,10 +324,15 @@ const getLoggerColorTheme = (): RequestLogColorTheme =>
 const REQUEST_LOG_PATTERN =
   /^(\[[A-Z]+\])\s(.+?)\s(\d{3}(?: [A-Za-z][A-Za-z' -]*)?)\s\((\d+)ms\)(\s\[[^\]]+\])?$/;
 
-const colorize = (value: string, colorCode: string): string => `${colorCode}${value}${ANSI.reset}`;
+const colorize = (value: string, colorCode: string): string =>
+  colorCode === '' ? value : `${colorCode}${value}${ANSI.reset}`;
 
 const shouldColorizeConsoleText = (): boolean => {
   if (isJsonFormat(getLogFormat())) return false;
+
+  // Wrangler serializes Worker console strings and escapes ANSI control characters
+  // into literal \u001b text, so color codes can never render in that runtime.
+  if (detectRuntime().isCloudflare) return false;
 
   const configured = getEnvString('LOG_COLOR', 'true').trim().toLowerCase();
   if (
