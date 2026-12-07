@@ -1,18 +1,15 @@
 name: Publish to npm
 
+# npm publishing is manual-only. Run this workflow from GitHub with
+# `publish` set to `true` to publish; with the default (`false`) it only
+# runs the test/lint/build/dry-run validation and publishes nothing.
 on:
-  workflow_run:
-    workflows: ['Publish Smoke Gate']
-    types:
-      - completed
-    branches:
-      - master
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: 'Run npm publish --dry-run (no publish)'
+      publish:
+        description: 'Publish to npm (false = validation + dry-run only)'
         required: false
-        default: 'true'
+        default: 'false'
 
 concurrency:
   group: publish
@@ -23,11 +20,6 @@ permissions:
 
 jobs:
   publish:
-    if: >-
-      ${{
-        github.event_name == 'workflow_dispatch' ||
-        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'master')
-      }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -42,7 +34,6 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           token: ${{ secrets.RELEASE_PR_TOKEN }}
 
       - name: Setup Node
@@ -65,7 +56,7 @@ jobs:
         run: npm run core:build:dist
 
       - name: Smoke gate (fresh scaffold + cold start)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run != 'true' }}
+        if: ${{ inputs.publish == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -139,15 +130,11 @@ jobs:
       - name: Detect changed packages
         id: changed_packages
         run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            node scripts/ci/changed-packages.mjs --base "${{ github.event.workflow_run.head_sha }}^" || node scripts/ci/changed-packages.mjs
+          BASE="$(git rev-parse HEAD^ 2>/dev/null || true)"
+          if [ -n "${BASE}" ]; then
+            node scripts/ci/changed-packages.mjs --base "${BASE}" || node scripts/ci/changed-packages.mjs
           else
-            BASE="$(git rev-parse HEAD^ 2>/dev/null || true)"
-            if [ -n "${BASE}" ]; then
-              node scripts/ci/changed-packages.mjs --base "${BASE}" || node scripts/ci/changed-packages.mjs
-            else
-              node scripts/ci/changed-packages.mjs
-            fi
+            node scripts/ci/changed-packages.mjs
           fi
 
       - name: Sync package versions from core
@@ -165,13 +152,13 @@ jobs:
         run: node scripts/ci/publishable-packages.mjs --changed "${{ steps.changed_packages.outputs.changed_package_dirs }}"
 
       - name: Dry-run publish
-        if: ${{ steps.version_check.outputs.should_publish == 'true' && github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true' }}
+        if: ${{ steps.version_check.outputs.should_publish == 'true' && inputs.publish != 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm run pub:ci -- --dry-run
 
       - name: Dry-run publish packages
-        if: ${{ steps.publishable_packages.outputs.packages_should_publish == 'true' && github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true' }}
+        if: ${{ steps.publishable_packages.outputs.packages_should_publish == 'true' && inputs.publish != 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -183,7 +170,7 @@ jobs:
           npm run release:publish-packages -- --dry-run --continue-on-error --no-fail --only "${{ steps.publishable_packages.outputs.publishable_package_dirs }}"
 
       - name: Verify npm authentication
-        if: ${{ steps.version_check.outputs.should_publish == 'true' && (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != 'true')) }}
+        if: ${{ steps.version_check.outputs.should_publish == 'true' && inputs.publish == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -196,13 +183,13 @@ jobs:
 
       - name: Publish to npm
         id: publish_core
-        if: ${{ steps.version_check.outputs.should_publish == 'true' && (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != 'true')) }}
+        if: ${{ steps.version_check.outputs.should_publish == 'true' && inputs.publish == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm run pub:ci
 
       - name: Publish packages to npm
-        if: ${{ steps.publishable_packages.outputs.packages_should_publish == 'true' && (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != 'true')) }}
+        if: ${{ steps.publishable_packages.outputs.packages_should_publish == 'true' && inputs.publish == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -214,7 +201,7 @@ jobs:
           npm run release:publish-packages -- --continue-on-error --no-fail --only "${{ steps.publishable_packages.outputs.publishable_package_dirs }}"
 
       - name: Retry failed packages after npm propagation delay
-        if: ${{ steps.publishable_packages.outputs.packages_should_publish == 'true' && (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != 'true')) }}
+        if: ${{ steps.publishable_packages.outputs.packages_should_publish == 'true' && inputs.publish == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -243,7 +230,7 @@ jobs:
           npm run release:publish-packages -- --continue-on-error --only-unpublished --only "$FAILED_DIRS"
 
       - name: Create tag and release (optional)
-        if: ${{ always() && steps.version_check.outputs.should_publish == 'true' && github.event_name == 'workflow_run' && steps.publish_core.outcome == 'success' }}
+        if: ${{ always() && steps.version_check.outputs.should_publish == 'true' && inputs.publish == 'true' && steps.publish_core.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
         run: |
@@ -261,7 +248,7 @@ jobs:
       ${{
         needs.publish.outputs.laravel_mcp_changed == 'true' &&
         github.ref == 'refs/heads/master' &&
-        (github.event_name == 'workflow_run' || inputs.dry_run != 'true')
+        inputs.publish == 'true'
       }}
     permissions:
       contents: read

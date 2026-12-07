@@ -90,7 +90,9 @@ ENV HOST=0.0.0.0
 ENV npm_config_nodedir=/usr/local
 
 # Create non-root user for security
+# Upgrade OS packages so the image does not ship known-vulnerable Alpine libraries.
 RUN sed -i 's/https:/http:/g' /etc/apk/repositories \
+  && apk upgrade --no-cache \
   && addgroup -g 1001 -S nodejs \
   && adduser -u 1001 -S -G nodejs nodejs
 
