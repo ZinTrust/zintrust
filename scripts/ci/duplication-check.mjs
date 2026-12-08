@@ -22,7 +22,11 @@ function isRelevantPath(filePath) {
     filePath.startsWith('docs-website/public/') ||
     filePath.startsWith('packages/') ||
     // Exclude package registration files as they are boilerplate
-    filePath.match(/^packages\/.*\/src\/register\.ts$/)
+    filePath.match(/^packages\/.*\/src\/register\.ts$/) ||
+    // Exclude VS Code extension workspaces: each is a standalone VSIX package that
+    // intentionally duplicates small glue helpers (workspace guards, terminal and
+    // report writers) because vsce cannot package files outside the extension folder.
+    filePath.startsWith('exts/')
   ) {
     return false;
   }

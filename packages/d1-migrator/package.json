@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/d1-migrator",
-  "version": "5.0.1",
+  "version": "5.1.1",
   "description": "Resumable database migration toolkit for moving data to Cloudflare D1 with ZinTrust.",
   "private": false,
   "type": "module",
@@ -40,10 +40,10 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@zintrust/db-d1": "4.9.2",
+    "@zintrust/db-d1": "5.0.2",
     "@zintrust/db-mysql": "2.0.3",
-    "@zintrust/db-postgres": "4.9.2",
-    "@zintrust/db-sqlite": "4.9.2",
-    "@zintrust/db-sqlserver": "4.9.2"
+    "@zintrust/db-postgres": "5.0.2",
+    "@zintrust/db-sqlite": "5.0.2",
+    "@zintrust/db-sqlserver": "5.0.2"
   }
 }

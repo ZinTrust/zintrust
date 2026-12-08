@@ -2,7 +2,7 @@
   "name": "zintrust-project-doctor",
   "displayName": "ZinTrust Project Doctor",
   "description": "Startup, config, package, and runtime diagnostics for ZinTrust projects.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "zintrust",
   "license": "MIT",
   "repository": {
@@ -21,7 +21,8 @@
     "out/**",
     "package.json",
     "README.md",
-    "LICENSE.md"
+    "LICENSE.md",
+    "icon.png"
   ],
   "contributes": {
     "commands": [
@@ -43,5 +44,16 @@
   "homepage": "https://github.com/ZinTrust/zintrust/tree/master/exts/zintrust-project-doctor",
   "bugs": {
     "url": "https://github.com/ZinTrust/zintrust/issues"
+  },
+  "icon": "icon.png",
+  "keywords": [
+    "zintrust",
+    "typescript",
+    "api",
+    "framework"
+  ],
+  "galleryBanner": {
+    "color": "#09131f",
+    "theme": "dark"
   }
 }

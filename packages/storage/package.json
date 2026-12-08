@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/storage",
-  "version": "5.0.1",
+  "version": "5.1.1",
   "description": "Storage abstraction and upload utilities for ZinTrust.",
   "private": false,
   "type": "module",
