@@ -26,6 +26,37 @@ export function activate(context: vscode.ExtensionContext): void {
         `npm exec -- zin cm ${shellQuote(modelName.trim())} --no-interactive`
       );
     }),
+    vscode.commands.registerCommand('zintrustData.addColumnMigration', async () => {
+      const workspaceFolder = getWorkspaceFolder();
+      if (!workspaceFolder) {
+        return;
+      }
+
+      const columnName = await vscode.window.showInputBox({
+        prompt: 'Column name for the add-column migration',
+        placeHolder: 'bio',
+        validateInput: (value) => (value.trim() ? undefined : 'A column name is required.'),
+      });
+
+      if (!columnName) {
+        return;
+      }
+
+      const modelName = await vscode.window.showInputBox({
+        prompt: 'Model name for the add-column migration',
+        placeHolder: 'user',
+        validateInput: (value) => (value.trim() ? undefined : 'A model name is required.'),
+      });
+
+      if (!modelName) {
+        return;
+      }
+
+      runCommandInTerminal(
+        workspaceFolder,
+        `npm exec -- zin am ${shellQuote(columnName.trim())} ${shellQuote(modelName.trim())} --no-interactive`
+      );
+    }),
     vscode.commands.registerCommand('zintrustData.inspectSchema', async () => {
       const workspaceFolder = getWorkspaceFolder();
       if (!workspaceFolder) {

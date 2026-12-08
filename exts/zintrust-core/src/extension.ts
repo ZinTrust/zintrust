@@ -44,25 +44,76 @@ type ExplorerNode =
 let dashboardPanel: vscode.WebviewPanel | undefined;
 
 const helperCompletions = Object.freeze<readonly HelperCompletion[]>([
+  { label: 'isAlpha', detail: 'Check whether a string contains only letters.' },
+  { label: 'isAlphanumeric', detail: 'Check whether a string contains only letters and numbers.' },
   { label: 'isArray', detail: 'Check whether a value is an array.' },
-  { label: 'isBoolean', detail: 'Check whether a value is a boolean or boolean-like string.' },
+  { label: 'isBase64', detail: 'Check whether a string is valid Base64.' },
+  { label: 'isBetween', detail: 'Check whether a number is within an inclusive min and max.' },
+  {
+    label: 'isBoolean',
+    detail: 'Check whether a value is a boolean (or boolean-like string when allowString is true).',
+  },
+  {
+    label: 'isBooleanString',
+    detail: 'Check whether a value is a boolean-like string (true/false/1/0).',
+  },
   { label: 'isDate', detail: 'Check whether a value is a valid Date object.' },
+  { label: 'isDecimal', detail: 'Check whether a number has decimal places.' },
   { label: 'isDefined', detail: 'Check whether a value is neither null nor undefined.' },
+  { label: 'isDivisibleBy', detail: 'Check whether an integer is divisible by a divisor.' },
+  { label: 'isEmail', detail: 'Check whether a value is a valid email string.' },
   { label: 'isEmpty', detail: 'Legacy empty-value helper.' },
+  { label: 'isEven', detail: 'Check whether a number is even.' },
   { label: 'isFloat', detail: 'Check whether a value is a float or float-like string.' },
+  {
+    label: 'isFloatString',
+    detail: 'Check whether a value is a valid float string (supports min/max).',
+  },
   { label: 'isFunction', detail: 'Check whether a value is a function.' },
+  { label: 'isHexColor', detail: 'Check whether a value is a valid hexadecimal color string.' },
   { label: 'isInt', detail: 'Check whether a value is an integer or integer-like string.' },
+  {
+    label: 'isIntString',
+    detail: 'Check whether a value is a valid integer string (supports min/max).',
+  },
+  { label: 'isIn', detail: 'Check whether a value exists in an array.' },
+  { label: 'isJSON', detail: 'Check whether a value is a valid JSON string.' },
+  { label: 'isLength', detail: 'Check whether a string or array has an exact length.' },
+  { label: 'isLowerCase', detail: 'Check whether a string contains lowercase letters.' },
+  { label: 'isMatch', detail: 'Check whether a string matches a regex (input length capped).' },
+  { label: 'isMaxLength', detail: 'Check whether a string or array is at most a given length.' },
+  { label: 'isMinLength', detail: 'Check whether a string or array is at least a given length.' },
   { label: 'isMissingLike', detail: 'Broad compatibility helper for missing-like values.' },
+  { label: 'isNegative', detail: 'Check whether a number is negative (< 0).' },
+  { label: 'isNonEmptyArray', detail: 'Check whether a value is an array with items.' },
+  { label: 'isNonEmptyObject', detail: 'Check whether a value is an object with keys.' },
   { label: 'isNonEmptyString', detail: 'Check whether a value is a non-empty string.' },
+  { label: 'isNotIn', detail: 'Check whether a value does not exist in an array.' },
   {
     label: 'isNull',
     detail: 'Legacy null-like check including the string "null" and empty string.',
   },
   { label: 'isNullish', detail: 'Strict null-or-undefined check with TS narrowing.' },
+  { label: 'isNumeric', detail: 'Check whether a value is a valid number or numeric string.' },
   { label: 'isObject', detail: 'Check whether a value is a plain object.' },
+  { label: 'isOdd', detail: 'Check whether a number is odd.' },
+  { label: 'isPositive', detail: 'Check whether a number is positive (> 0).' },
+  { label: 'isSlug', detail: 'Check whether a value is a valid URL slug.' },
   { label: 'isString', detail: 'Check whether a value is a string primitive.' },
-  { label: 'isUndefinedOrNull', detail: 'Legacy null-like compatibility helper.' },
   { label: 'isUUID', detail: 'Check whether a value is a UUID string.' },
+  { label: 'isUndefined', detail: 'Check whether a value is strictly undefined.' },
+  { label: 'isUndefinedOrNull', detail: 'Legacy null-like compatibility helper.' },
+  { label: 'isUpperCase', detail: 'Check whether a string contains uppercase letters.' },
+  { label: 'isUrl', detail: 'Check whether a value is a valid URL string (http/https).' },
+  {
+    label: 'isWhitespaceOnly',
+    detail: 'Check whether a string is non-empty but contains only whitespace.',
+  },
+  { label: 'isZero', detail: 'Check whether a number is zero.' },
+  {
+    label: 'toSafeString',
+    detail: 'Convert an unknown value to a string without invoking an arbitrary stringifier.',
+  },
 ]);
 
 const projectActions = Object.freeze<readonly DashboardAction[]>([
@@ -129,28 +180,38 @@ const dashboardGroups = Object.freeze<readonly DashboardGroup[]>([
 const resourceTypes: readonly ResourceType[] = [
   {
     label: 'Controller',
-    description: 'Create a controller with zin create controller <name>',
-    createCommand: (name) => `npm exec -- zin create controller ${shellQuote(name)}`,
+    description: 'Create a controller with zin add controller <name> (crud, resource, api, graphql, or websocket)',
+    createCommand: (name) => `npm exec -- zin add controller ${shellQuote(name)}`,
   },
   {
     label: 'Model',
-    description: 'Create a model with zin create model <name>',
-    createCommand: (name) => `npm exec -- zin create model ${shellQuote(name)}`,
+    description: 'Create a model with zin add model <name>',
+    createCommand: (name) => `npm exec -- zin add model ${shellQuote(name)}`,
   },
   {
     label: 'Middleware',
-    description: 'Create middleware with zin create middleware <name>',
-    createCommand: (name) => `npm exec -- zin create middleware ${shellQuote(name)}`,
+    description: 'Create middleware with zin add middleware <name>',
+    createCommand: (name) => `npm exec -- zin add middleware ${shellQuote(name)}`,
   },
   {
-    label: 'Job',
-    description: 'Create a queued job with zin create job <name>',
-    createCommand: (name) => `npm exec -- zin create job ${shellQuote(name)}`,
+    label: 'Routes',
+    description: 'Create a routes file with zin add routes <name>',
+    createCommand: (name) => `npm exec -- zin add routes ${shellQuote(name)}`,
   },
   {
-    label: 'Schedule',
-    description: 'Create a schedule with zin create schedule <name>',
-    createCommand: (name) => `npm exec -- zin create schedule ${shellQuote(name)}`,
+    label: 'Factory',
+    description: 'Create a model factory with zin add factory <name>',
+    createCommand: (name) => `npm exec -- zin add factory ${shellQuote(name)}`,
+  },
+  {
+    label: 'Seeder',
+    description: 'Create a database seeder with zin add seeder <name>',
+    createCommand: (name) => `npm exec -- zin add seeder ${shellQuote(name)}`,
+  },
+  {
+    label: 'Workflow',
+    description: 'Generate a CI workflow with zin add workflow <name>',
+    createCommand: (name) => `npm exec -- zin add workflow ${shellQuote(name)}`,
   },
   {
     label: 'Migration',
@@ -259,6 +320,7 @@ async function runQa(workspaceFolder: vscode.WorkspaceFolder): Promise<void> {
       { label: 'Lint', command: 'npm run lint' },
       { label: 'Type Check', command: 'npm run type-check' },
       { label: 'Test', command: 'npm test' },
+      { label: 'Patch Coverage', command: 'npm run -s coverage:patch' },
     ],
     {
       placeHolder: 'Select the QA command to run',
@@ -455,7 +517,7 @@ function findImportInsertLine(document: vscode.TextDocument): number {
 }
 
 function readCompletionCandidate(linePrefix: string): string | undefined {
-  const candidatePattern = /(?:^|[^\w])(is\w*)$/;
+  const candidatePattern = /(?:^|[^\w])(is\w*|toSafeString)$/;
   const candidate = candidatePattern.exec(linePrefix)?.[1];
   if (!candidate || candidate.length < 2) {
     return undefined;

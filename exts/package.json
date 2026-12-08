@@ -12,7 +12,8 @@
     "package": "npm run package --workspaces --if-present",
     "test": "npm run compile && node ./scripts/test-extensions.mjs && node ./scripts/test-extension-behaviors.mjs",
     "validate": "node ./scripts/validate-workspaces.mjs && node ./scripts/validate-release-metadata.mjs",
-    "release:artifacts": "npm run validate && node ./scripts/collect-vsix-artifacts.mjs"
+    "release:artifacts": "npm run validate && node ./scripts/collect-vsix-artifacts.mjs",
+    "publish": "node ./scripts/publish-vsix.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.21",

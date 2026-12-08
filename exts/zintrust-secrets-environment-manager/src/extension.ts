@@ -65,6 +65,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const choice = await vscode.window.showQuickPick(
         [
           { label: 'APP_KEY', command: 'npm exec -- zin key:generate' },
+          { label: 'BULLETPROOF_SIGNING_SECRET', command: 'npm exec -- zin key:bulletproof' },
           { label: 'Custom Env Key', command: 'custom' },
         ],
         { placeHolder: 'Choose the key generation flow' }

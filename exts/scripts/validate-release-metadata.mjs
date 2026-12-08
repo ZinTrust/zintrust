@@ -72,6 +72,12 @@ for (const extensionDir of extensionDirs) {
   assert.ok(manifest.files.includes('package.json'), `${extensionDir} should ship package.json.`);
   assert.ok(manifest.files.includes('README.md'), `${extensionDir} should ship README.md.`);
   assert.ok(manifest.files.includes('LICENSE.md'), `${extensionDir} should ship LICENSE.md.`);
+  assert.equal(manifest.icon, 'icon.png', `${extensionDir} should declare a marketplace icon.`);
+  assert.ok(manifest.files.includes('icon.png'), `${extensionDir} should ship the icon file.`);
+  assert.ok(
+    Array.isArray(manifest.keywords) && manifest.keywords.length > 0,
+    `${extensionDir} should declare marketplace keywords.`
+  );
 
   if (manifest.main) {
     assert.ok(manifest.files.includes('out/**'), `${extensionDir} should ship compiled output.`);

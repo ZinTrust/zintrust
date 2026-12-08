@@ -2,7 +2,7 @@
   "name": "zintrust-trace-runtime-debugger",
   "displayName": "ZinTrust Trace + Runtime Debugger",
   "description": "Trace, plugin, and runtime diagnostic tooling for ZinTrust projects.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "zintrust",
   "license": "MIT",
   "repository": {
@@ -22,7 +22,8 @@
     "out/**",
     "package.json",
     "README.md",
-    "LICENSE.md"
+    "LICENSE.md",
+    "icon.png"
   ],
   "contributes": {
     "commands": [
@@ -44,5 +45,16 @@
   "homepage": "https://github.com/ZinTrust/zintrust/tree/master/exts/zintrust-trace-runtime-debugger",
   "bugs": {
     "url": "https://github.com/ZinTrust/zintrust/issues"
+  },
+  "icon": "icon.png",
+  "keywords": [
+    "zintrust",
+    "typescript",
+    "api",
+    "framework"
+  ],
+  "galleryBanner": {
+    "color": "#09131f",
+    "theme": "dark"
   }
 }

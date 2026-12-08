@@ -2,7 +2,7 @@
   "name": "zintrust-developer-pack",
   "displayName": "ZinTrust Developer Pack",
   "description": "Extension pack for the complete ZinTrust VS Code developer tooling suite.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "zintrust",
   "license": "MIT",
   "repository": {
@@ -19,7 +19,8 @@
   "files": [
     "package.json",
     "README.md",
-    "LICENSE.md"
+    "LICENSE.md",
+    "icon.png"
   ],
   "scripts": {
     "package": "vsce package --no-dependencies"
@@ -41,5 +42,16 @@
     "zintrust.zintrust-project-doctor",
     "zintrust.zintrust-upgrade-assistant",
     "zintrust.zintrust-docs-recipes"
-  ]
+  ],
+  "icon": "icon.png",
+  "keywords": [
+    "zintrust",
+    "typescript",
+    "api",
+    "framework"
+  ],
+  "galleryBanner": {
+    "color": "#09131f",
+    "theme": "dark"
+  }
 }
