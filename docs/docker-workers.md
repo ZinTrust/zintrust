@@ -137,7 +137,7 @@ the database yet.
 The scaffolded worker overlay uses this model:
 
 ```dockerfile
-FROM node:20-alpine AS project-build
+FROM node:22-alpine AS project-build
 
 WORKDIR /project
 

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.6
 # Build Stage - Compile TypeScript
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -79,12 +79,13 @@ RUN set -eu; \
   done
 
 # Runtime Stage - Production image
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 
 WORKDIR /app
 
 # Set environment variables
 ENV NODE_ENV=production
+ENV RUNTIME=nodejs
 ENV PORT=7772
 ENV HOST=0.0.0.0
 ENV npm_config_nodedir=/usr/local
