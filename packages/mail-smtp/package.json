@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/mail-smtp",
-  "version": "5.0.1",
+  "version": "5.1.1",
   "description": "SMTP mail driver for ZinTrust.",
   "private": false,
   "type": "module",
