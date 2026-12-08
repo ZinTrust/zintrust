@@ -1,5 +1,6 @@
 # Docker Image Publication
-# Builds and pushes ZinTrust images to Docker Hub (primary) and GHCR.
+# Builds and pushes the single ZinTrust core image to Docker Hub (primary) and GHCR.
+# Flow: build locally (amd64) -> Trivy scan gate -> build & push.
 
 name: Publish Docker Image
 
@@ -17,15 +18,13 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
   DOCKERHUB_REGISTRY: docker.io
-  DOCKERHUB_RUNTIME_IMAGE: zintrust/zintrust
-  DOCKERHUB_WORKER_IMAGE: zintrust/zintrust-worker
-  DOCKERHUB_GATEWAY_IMAGE: zintrust/zintrust-proxy-gateway
+  DOCKERHUB_IMAGE: zintrust/zintrust
   TRIVY_VERSION: v0.76.1
 
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -33,9 +32,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@68827325e0b33c7199eb31dd4e31fbe9023e06e3 # v3.0.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f95db51fddba0c2d1ec667646a06c2ce06100226 # v3.0.0
@@ -58,37 +54,13 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels) for runtime image
-        id: meta_runtime
+      - name: Extract metadata (tags, labels)
+        id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-            ${{ env.DOCKERHUB_RUNTIME_IMAGE }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=sha,format=short
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
-
-      - name: Extract metadata (tags, labels) for gateway image
-        id: meta_gateway
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
-        with:
-          images: |
-            ${{ env.DOCKERHUB_GATEWAY_IMAGE }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-proxy-gateway
-          tags: |
-            type=semver,pattern={{version}}
-            type=sha,format=short
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
-
-      - name: Extract metadata (tags, labels) for worker image
-        id: meta_worker
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
-        with:
-          images: |
-            ${{ env.DOCKERHUB_WORKER_IMAGE }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-worker
+            ${{ env.DOCKERHUB_IMAGE }}
           tags: |
             type=semver,pattern={{version}}
             type=sha,format=short
@@ -105,24 +77,6 @@ jobs:
           cache-to: type=gha,mode=max,scope=docker-runtime
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test
           target: runtime
-
-      - name: Build worker Docker image (local)
-        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
-        with:
-          context: .
-          pull: true
-          load: true
-          platforms: linux/amd64
-          cache-from: type=gha,scope=docker-worker
-          cache-to: type=gha,mode=max,scope=docker-worker
-          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-worker:test
-          target: worker
-
-      # - name: Smoke test runtime image
-      #   run: node scripts/docker-image-smoke.mjs base --skip-build --image ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test
-
-      # - name: Smoke test worker image
-      #   run: node scripts/docker-image-smoke.mjs worker --skip-build --image ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-worker:test
 
       - name: Install Trivy from GitHub release
         run: |
@@ -171,40 +125,15 @@ jobs:
             exit 0
           fi
 
-      - name: Build and push runtime image
+      - name: Build and push image
         uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
         with:
           context: .
           pull: true
           push: true
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           cache-from: type=gha,scope=docker-runtime
           cache-to: type=gha,mode=max,scope=docker-runtime
-          tags: ${{ steps.meta_runtime.outputs.tags }}
-          labels: ${{ steps.meta_runtime.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           target: runtime
-
-      - name: Build and push worker image
-        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
-        with:
-          context: .
-          pull: true
-          push: true
-          platforms: linux/amd64,linux/arm64
-          cache-from: type=gha,scope=docker-worker
-          cache-to: type=gha,mode=max,scope=docker-worker
-          tags: ${{ steps.meta_worker.outputs.tags }}
-          labels: ${{ steps.meta_worker.outputs.labels }}
-          target: worker
-
-      - name: Build and push proxy gateway image
-        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355 # v6.10.0
-        with:
-          context: ./docker/proxy-gateway
-          pull: true
-          push: true
-          platforms: linux/amd64,linux/arm64
-          cache-from: type=gha,scope=docker-gateway
-          cache-to: type=gha,mode=max,scope=docker-gateway
-          tags: ${{ steps.meta_gateway.outputs.tags }}
-          labels: ${{ steps.meta_gateway.outputs.labels }}
