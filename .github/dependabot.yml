@@ -27,6 +27,6 @@ updates:
         patterns:
           - 'github/codeql-action*'
         update-types:
-          - 'version-update:semver-patch'
-          - 'version-update:semver-minor'
-          - 'version-update:semver-major'
+          - 'patch'
+          - 'minor'
+          - 'major'
