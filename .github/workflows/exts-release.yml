@@ -2,6 +2,11 @@ name: VS Code Extensions Release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Also publish to the Marketplace after packaging (used to activate/rotate Trusted Publishing or retry pending creations)'
+        type: boolean
+        default: false
   push:
     tags:
       - exts-v*
@@ -46,13 +51,17 @@ jobs:
     needs: package_extensions
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
 
-    # Publish only for exts-v* tag pushes (manual dispatch stays package-only),
-    # and only when the Marketplace PAT is configured.
+    # Publish for exts-v* tag pushes, or on manual dispatch with the
+    # "publish" input checked. OIDC trusted publishing is tied to this
+    # workflow file, so both paths authenticate without a PAT.
     if: >-
-      github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/exts-v') &&
-      github.repository == 'ZinTrust/zintrust'
+      github.repository == 'ZinTrust/zintrust' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/exts-v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == true))
 
     steps:
       - name: Checkout
@@ -77,6 +86,8 @@ jobs:
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
-      - name: Publish skipped (missing VSCE_PAT)
+      - name: Publish via Trusted Publishing (OIDC)
         if: ${{ secrets.VSCE_PAT == '' }}
-        run: echo "VSCE_PAT is not configured; skipping Marketplace publish. VSIX artifacts are still available."
+        run: npm --prefix exts run publish
+        env:
+          GITHUB_ACTIONS: 'true'

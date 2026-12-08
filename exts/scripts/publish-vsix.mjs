@@ -7,10 +7,13 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(scriptDir, '..');
 const artifactsDir = path.join(workspaceRoot, '.artifacts', 'vsix');
 
-const pat = process.env.VSCE_PAT;
-if (typeof pat !== 'string' || pat.trim() === '') {
+const pat = process.env.VSCE_PAT?.trim() || undefined;
+const isGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+
+if (!pat && !isGitHubActions) {
   console.error(
-    'publish-vsix: VSCE_PAT is not set. Create a Marketplace PAT and store it as the VSCE_PAT secret.'
+    'publish-vsix: VSCE_PAT is not set. Local publishing requires a Marketplace PAT; ' +
+      'CI publishing from GitHub Actions uses OIDC trusted publishing instead.'
   );
   process.exit(1);
 }
@@ -40,7 +43,16 @@ let published = 0;
 let skipped = 0;
 for (const vsixFile of vsixFiles) {
   console.log(`publish-vsix: publishing ${path.basename(vsixFile)}...`);
-  const result = spawnSync(vsceBin, ['publish', '--pat', pat.trim(), '--packagePath', vsixFile], {
+
+  // Local runs authenticate with a PAT; GitHub Actions runs use OIDC trusted publishing.
+  const publishArgs = ['publish', '--packagePath', vsixFile];
+  if (pat) {
+    publishArgs.push('--pat', pat);
+  } else {
+    publishArgs.push('--oidc');
+  }
+
+  const result = spawnSync(vsceBin, publishArgs, {
     cwd: workspaceRoot,
     encoding: 'utf8',
   });
