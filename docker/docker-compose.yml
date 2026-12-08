@@ -228,7 +228,7 @@ services:
       - mysql
 
   d1-proxy:
-    image: node:20-alpine
+    image: node:22-alpine
     working_dir: /work
     environment:
       D1_REMOTE_SECRET: '${D1_REMOTE_SECRET:-dev-secret}'
@@ -245,7 +245,7 @@ services:
       - d1-proxy
 
   kv-proxy:
-    image: node:20-alpine
+    image: node:22-alpine
     working_dir: /work
     environment:
       KV_REMOTE_SECRET: '${KV_REMOTE_SECRET:-dev-secret}'

@@ -377,7 +377,7 @@ function printBundleSummary(results: BundleResult[]): void {
  * Generate minimal Dockerfile
  */
 function generateDockerfile(serviceName: string): string {
-  return String.raw`FROM node:20-alpine
+  return String.raw`FROM node:22-alpine
 
 WORKDIR /app
 

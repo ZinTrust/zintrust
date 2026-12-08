@@ -226,8 +226,8 @@
     "index.d.ts"
   ],
   "engines": {
-    "node": ">=20.0.0",
-    "npm": ">=9.0.0"
+    "node": ">=22.12.0",
+    "npm": ">=10.0.0"
   },
   "scripts": {
     "worker-plugins:ensure": "node scripts/ensure-worker-plugins.mjs",

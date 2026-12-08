@@ -12,7 +12,7 @@ The proxy stack also has a companion gateway image.
 
 | Component  | Detail                        |
 | ---------- | ----------------------------- |
-| Base       | `node:20-alpine`              |
+| Base       | `node:22-alpine`              |
 | Entrypoint | `zin` CLI (`dist/bin/zin.js`) |
 | Arch       | `linux/amd64`, `linux/arm64`  |
 

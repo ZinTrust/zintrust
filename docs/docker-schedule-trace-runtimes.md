@@ -299,7 +299,7 @@ These installs are independent of the main project's `npm install`. They produce
 #### `docker/schedule-runtime/Dockerfile` (sample)
 
 ```dockerfile
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
@@ -325,7 +325,7 @@ CMD ["node", "dist/bin/zin.js", "schedule:start"]
 #### `docker/trace-runtime/Dockerfile` (sample)
 
 ```dockerfile
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 

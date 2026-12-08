@@ -358,7 +358,7 @@ describe('ServiceBundler', () => {
       if (writeCall) {
         const content = writeCall[1] as string;
         expect(content).toContain('HEALTHCHECK');
-        expect(content).toContain('node:20-alpine');
+        expect(content).toContain('node:22-alpine');
         expect(content).toContain('NODE_ENV=production');
       }
     });

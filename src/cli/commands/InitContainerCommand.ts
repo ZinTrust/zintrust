@@ -103,7 +103,7 @@ const DOCKERFILE_TEMPLATE = String.raw`# Multi-stage worker overlay image.
 # This compiles the local ZinTrust app first, then copies only the compiled worker-related
 # artifacts onto the published zintrust/zintrust runtime image.
 
-FROM node:20-alpine AS project-build
+FROM node:22-alpine AS project-build
 
 WORKDIR /project
 

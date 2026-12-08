@@ -2,7 +2,7 @@
 # Target: < 1 MB final image
 
 # Stage 1: Build
-FROM node:20-bookworm-slim AS builder
+FROM node:22-bookworm-slim AS builder
 
 WORKDIR /build
 
@@ -21,7 +21,7 @@ COPY tsconfig.json ./
 RUN npm run build 2>/dev/null || true
 
 # Stage 2: Runtime
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 

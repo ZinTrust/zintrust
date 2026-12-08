@@ -371,7 +371,7 @@ const generateService = async (config: {
 };
 
 const generateDockerfile = async (serviceDir: string, serviceName: string): Promise<void> => {
-  const code = `FROM node:20-alpine
+  const code = `FROM node:22-alpine
 
 WORKDIR /app
 
