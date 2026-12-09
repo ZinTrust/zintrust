@@ -54,6 +54,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
     # Publish for exts-v* tag pushes, or on manual dispatch with the
     # "publish" input checked. OIDC trusted publishing is tied to this
@@ -80,14 +82,10 @@ jobs:
       - name: Package VSIX artifacts
         run: npm --prefix exts run release:artifacts
 
-      - name: Publish to VS Code Marketplace
-        if: ${{ secrets.VSCE_PAT != '' }}
+      - name: Publish to VS Code Marketplace (PAT)
+        if: env.VSCE_PAT != ''
         run: npm --prefix exts run publish
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
       - name: Publish via Trusted Publishing (OIDC)
-        if: ${{ secrets.VSCE_PAT == '' }}
+        if: env.VSCE_PAT == ''
         run: npm --prefix exts run publish
-        env:
-          GITHUB_ACTIONS: 'true'
