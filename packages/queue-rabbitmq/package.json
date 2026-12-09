@@ -23,7 +23,7 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
-    "amqplib": "^2.4.0"
+    "amqplib": "^2.4.3"
   },
   "peerDependencies": {
     "@zintrust/core": "*"
