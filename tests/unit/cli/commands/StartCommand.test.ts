@@ -717,6 +717,91 @@ export default { async fetch(request, env, ctx) { await getKernel(); return clou
     await expect(command.execute({ wrangler: true })).rejects.toThrow(/wrangler config not found/);
   });
 
+  it('should start in cf mode when --cf is provided', async () => {
+    const command = StartCommand.create();
+    delete process.env['HOST'];
+    vi.mocked(fs.existsSync).mockImplementation((p: any) =>
+      p.toString().endsWith('cloudflare.config.ts')
+    );
+    vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
+
+    await expect(command.execute({ cf: true })).rejects.toThrow(/process.exit/);
+
+    expect(SpawnUtil.spawnAndWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'cf',
+        args: ['dev'],
+        cwd: process.cwd(),
+      })
+    );
+  });
+
+  it('forwards port and host to cf dev after --', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) =>
+      p.toString().endsWith('cloudflare.config.ts')
+    );
+    vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
+
+    await expect(command.execute({ cf: true, port: '8787', host: '127.0.0.1' })).rejects.toThrow(
+      /process.exit/
+    );
+
+    expect(SpawnUtil.spawnAndWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'cf',
+        args: ['dev', '--', '--port', '8787', '--ip', '127.0.0.1'],
+      })
+    );
+  });
+
+  it('should reject --cf when cloudflare.config.ts is missing', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+
+    await expect(command.execute({ cf: true })).rejects.toThrow(
+      /--cf requires cloudflare\.config\.ts/
+    );
+  });
+
+  it('should reject --cf when the project uses Wrangler', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) =>
+      p.toString().endsWith('wrangler.jsonc')
+    );
+
+    await expect(command.execute({ cf: true })).rejects.toThrow(/this project uses Wrangler/);
+  });
+
+  it('should reject --cf combined with --wg', async () => {
+    const command = StartCommand.create();
+    await expect(command.execute({ cf: true, wg: true })).rejects.toThrow(/Choose only one/);
+  });
+
+  it('should reject --wg when the project uses cf even if a src/index.ts entry exists', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) => {
+      const value = p.toString();
+      return value.endsWith('cloudflare.config.ts') || value.endsWith('src/index.ts');
+    });
+
+    await expect(command.execute({ wrangler: true })).rejects.toThrow(/configured for cf/);
+    expect(SpawnUtil.spawnAndWait).not.toHaveBeenCalled();
+  });
+
+  it('should reject --wg when both cloudflare.config.ts and a wrangler config exist', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) => {
+      const value = p.toString();
+      return value.endsWith('cloudflare.config.ts') || value.endsWith('wrangler.jsonc');
+    });
+
+    await expect(command.execute({ wrangler: true })).rejects.toThrow(
+      /Both cloudflare\.config\.ts and wrangler\.jsonc are present/
+    );
+    expect(SpawnUtil.spawnAndWait).not.toHaveBeenCalled();
+  });
+
   it('should use wrangler entry if config is missing', async () => {
     const command = StartCommand.create();
     vi.mocked(fs.existsSync).mockImplementation((p: any) => {
@@ -908,7 +993,9 @@ export default { async fetch(request, env, ctx) { await getKernel(); return clou
 
   it('should reach return after wrangler start (coverage)', async () => {
     const command = StartCommand.create();
-    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockImplementation(
+      (p: any) => !p.toString().endsWith('cloudflare.config.ts')
+    );
     vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ name: 'my-app' }));
     vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
 

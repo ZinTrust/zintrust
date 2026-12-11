@@ -35,7 +35,10 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
     }));
     vi.doMock('@cli/d1/WranglerD1', () => ({ WranglerD1: { executeSql: vi.fn() } }));
     vi.doMock('@node-singletons/crypto', () => ({ randomUUID: vi.fn(() => 'uuid-1') }));
-    vi.doMock('@node-singletons/fs', () => ({ default: { existsSync: vi.fn(() => false) } }));
+    vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn(() => false),
+      default: { existsSync: vi.fn(() => false) },
+    }));
     vi.doMock('@node-singletons/path', async () => await import('node:path'));
     vi.doMock('@orm/adapters/SQLiteAdapter', () => ({
       SQLiteAdapter: { create: vi.fn() },
@@ -79,7 +82,10 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
     }));
     vi.doMock('@cli/d1/WranglerD1', () => ({ WranglerD1: { executeSql: vi.fn() } }));
     vi.doMock('@node-singletons/crypto', () => ({ randomUUID: vi.fn(() => 'uuid-ambiguous') }));
-    vi.doMock('@node-singletons/fs', () => ({ default: { existsSync: vi.fn(() => false) } }));
+    vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn(() => false),
+      default: { existsSync: vi.fn(() => false) },
+    }));
     vi.doMock('@node-singletons/path', async () => await import('node:path'));
     vi.doMock('@orm/adapters/SQLiteAdapter', () => ({
       SQLiteAdapter: { create: vi.fn() },
@@ -126,7 +132,10 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
     vi.doMock('@node-singletons/crypto', () => ({
       randomUUID: vi.fn(() => 'uuid-ambiguous-name'),
     }));
-    vi.doMock('@node-singletons/fs', () => ({ default: { existsSync: vi.fn(() => false) } }));
+    vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn(() => false),
+      default: { existsSync: vi.fn(() => false) },
+    }));
     vi.doMock('@node-singletons/path', async () => await import('node:path'));
     vi.doMock('@orm/adapters/SQLiteAdapter', () => ({
       SQLiteAdapter: { create: vi.fn() },
@@ -166,7 +175,10 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
     }));
     vi.doMock('@cli/d1/WranglerD1', () => ({ WranglerD1: { executeSql } }));
     vi.doMock('@node-singletons/crypto', () => ({ randomUUID: vi.fn(() => 'uuid-2') }));
-    vi.doMock('@node-singletons/fs', () => ({ default: { existsSync: vi.fn(() => false) } }));
+    vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn(() => false),
+      default: { existsSync: vi.fn(() => false) },
+    }));
     vi.doMock('@node-singletons/path', async () => await import('node:path'));
     vi.doMock('@orm/adapters/SQLiteAdapter', () => ({
       SQLiteAdapter: { create: vi.fn() },
@@ -217,6 +229,9 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
     vi.doMock('@cli/d1/WranglerD1', () => ({ WranglerD1: { executeSql } }));
     vi.doMock('@node-singletons/crypto', () => ({ randomUUID: vi.fn(() => 'uuid-3') }));
     vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn((candidatePath: string) =>
+        candidatePath.includes('miniflare-D1DatabaseObject')
+      ),
       default: {
         existsSync: vi.fn((candidatePath: string) =>
           candidatePath.includes('miniflare-D1DatabaseObject')
@@ -300,6 +315,9 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
     vi.doMock('@cli/d1/WranglerD1', () => ({ WranglerD1: { executeSql } }));
     vi.doMock('@node-singletons/crypto', () => ({ randomUUID: vi.fn(() => 'uuid-4') }));
     vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn((candidatePath: string) =>
+        candidatePath.includes('miniflare-D1DatabaseObject')
+      ),
       default: {
         existsSync: vi.fn((candidatePath: string) =>
           candidatePath.includes('miniflare-D1DatabaseObject')
@@ -356,6 +374,9 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
     vi.doMock('@cli/d1/WranglerD1', () => ({ WranglerD1: { executeSql } }));
     vi.doMock('@node-singletons/crypto', () => ({ randomUUID: vi.fn(() => 'uuid-5') }));
     vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn((candidatePath: string) =>
+        candidatePath.includes('miniflare-D1DatabaseObject')
+      ),
       default: {
         existsSync: vi.fn((candidatePath: string) =>
           candidatePath.includes('miniflare-D1DatabaseObject')
@@ -380,6 +401,34 @@ describe('cli/d1/LocalD1Resolver (coverage)', () => {
 
     await expect(LocalD1Resolver.resolveLocalD1SqlitePath('/repo', 'd1-proxy-db')).rejects.toThrow(
       /Unable to resolve actual local D1 SQLite file/
+    );
+  });
+
+  it('refuses to resolve local D1 in a cf project', async () => {
+    vi.doMock('@config/logger', () => ({
+      Logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    }));
+    vi.doMock('@exceptions/ZintrustError', () => ({
+      ErrorFactory: {
+        createConfigError: (message: string) => new Error(message),
+      },
+    }));
+    vi.doMock('@cli/d1/WranglerConfig', () => ({ WranglerConfig: {} }));
+    vi.doMock('@cli/d1/WranglerD1', () => ({ WranglerD1: { executeSql: vi.fn() } }));
+    vi.doMock('@node-singletons/crypto', () => ({ randomUUID: vi.fn(() => 'uuid-cf') }));
+    vi.doMock('@node-singletons/fs', () => ({
+      existsSync: vi.fn((candidatePath: string) => candidatePath.endsWith('cloudflare.config.ts')),
+      default: { existsSync: vi.fn(() => false) },
+    }));
+    vi.doMock('@node-singletons/path', async () => await import('node:path'));
+    vi.doMock('@orm/adapters/SQLiteAdapter', () => ({
+      SQLiteAdapter: { create: vi.fn() },
+    }));
+
+    const { LocalD1Resolver } = await import('../../../../src/cli/d1/LocalD1Resolver');
+
+    expect(() => LocalD1Resolver.resolveD1Binding('/repo')).toThrow(
+      /Local D1 resolution is not supported for cf projects yet/
     );
   });
 });

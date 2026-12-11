@@ -19,7 +19,8 @@ const createZedgiRedisExecutor = () => {
       const result = await redisClient.call(command, ...args);
       return result;
     } catch (error) {
-      throw ErrorFactory.createConfigError('[Zedgi Redis Runtime]', error);
+      const message = error instanceof Error ? error.message : String(error);
+      throw ErrorFactory.createConfigError(`[Zedgi Redis Runtime] ${message}`, error);
     }
   };
 };

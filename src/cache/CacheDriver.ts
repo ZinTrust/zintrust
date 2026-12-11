@@ -3,7 +3,23 @@
  * Defines contract for different cache implementations
  */
 
+/**
+ * How a cache driver implements rate-limit consumption.
+ *
+ * - `eval`: `consumeRateLimit` uses server-side Lua (`EVAL`/`EVALSHA`).
+ * - `set-nx`: `consumeRateLimit` uses guarded primitives such as `SET NX PX`.
+ * - `get-set`: no atomic consume path; callers use GET/SET counters.
+ */
+export type CacheRateLimitMode = 'eval' | 'set-nx' | 'get-set';
+
 export interface CacheDriver {
+  /**
+   * Advertised rate-limit capability. Drivers should set this explicitly.
+   * When omitted, a driver that implements `consumeRateLimit` is treated as
+   * EVAL-backed for backwards compatibility.
+   */
+  rateLimitMode?: CacheRateLimitMode;
+
   /** Atomically consume a fixed-window rate-limit hit, including its expiry. */
   consumeRateLimit?(key: string, windowMs: number): Promise<{ count: number; resetTime: number }>;
 

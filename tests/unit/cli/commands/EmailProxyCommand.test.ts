@@ -152,6 +152,29 @@ describe('EmailProxyCommand', () => {
     cwdSpy.mockRestore();
   });
 
+  it('does not give --config a Commander default so cf detection is not bypassed', async () => {
+    const { EmailProxyCommand } = await import('@cli/commands/EmailProxyCommand');
+    const configOption = EmailProxyCommand.create()
+      .getCommand()
+      .options.find((option) => option.long === '--config');
+
+    expect(configOption?.defaultValue).toBeUndefined();
+    expect(configOption?.description).toContain('wrangler.jsonc');
+  });
+
+  it('refuses to scaffold in a cf project when no explicit config is passed', async () => {
+    mocked.existsSync.mockImplementation((value: string) => value === '/repo/cloudflare.config.ts');
+    const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue('/repo');
+
+    const { EmailProxyCommand } = await import('@cli/commands/EmailProxyCommand');
+    await expect(EmailProxyCommand.create().execute({})).rejects.toThrow(
+      /cloudflare\.config\.ts detected/
+    );
+
+    expect(mocked.spawnAndWait).not.toHaveBeenCalled();
+    cwdSpy.mockRestore();
+  });
+
   it('passes a custom port through to wrangler dev', async () => {
     const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue('/repo');
 

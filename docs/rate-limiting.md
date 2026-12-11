@@ -11,13 +11,19 @@ limits. A combined `email:ip` key alone would not stop a single account being
 attacked from many IPs. Apply body parsing before this limiter so the submitted
 email is available. Custom identity fields can use `accountKeyGenerator`.
 
-Redis drivers that implement `consumeRateLimit` increment the count and set its
-fixed-window expiration in one atomic Lua script. Redis errors propagate rather
-than granting an attempt. The bundled ioredis transport and `@zintrust/cache-redis`
-support this operation. Redis TCP fallback and cache backends without this
-capability use approximate GET/SET counters and emit a warning; do not rely on
-them for strict distributed brute-force protection. KV is eventually consistent;
-a process-local lock cannot make it a distributed atomic limiter.
+Redis drivers advertise a `rateLimitMode`: `eval` uses a Lua script, `set-nx`
+uses a guarded primitive such as `SET NX PX`, and `get-set` has no atomic path.
+The bundled ioredis transport advertises `eval` for direct Redis, and
+`@zintrust/cache-redis` advertises `eval`. Zedgi Redis transport defaults to
+`get-set` because its call escape hatch may deny arbitrary Lua; set
+`REDIS_RATE_LIMIT_MODE=eval` when the gateway allows it.
+
+When the atomic path is unavailable, or a gateway explicitly denies `EVAL`,
+`RateLimiter` emits one structured warning naming the store and capability, then
+uses approximate GET/SET counters. Redis outages and other errors still
+propagate rather than granting an attempt. Do not rely on approximate counters
+for strict distributed brute-force protection. KV is eventually consistent; a
+process-local lock cannot make it a distributed atomic limiter.
 
 The default memory store is atomic within one process, not shared between Node
 workers or Cloudflare Worker isolates. Select a shared atomic Redis store for
@@ -529,6 +535,41 @@ Notes:
 
 - `db` maps to the built-in `mongodb` cache store.
 - Remote stores rely on TTL for expiration; memory uses lazy cleanup.
+
+### Redis capabilities and command allowlist
+
+Cache drivers can advertise `rateLimitMode`:
+
+| Mode      | Meaning                                                                  |
+| --------- | ------------------------------------------------------------------------ |
+| `eval`    | `consumeRateLimit` uses server-side Lua (`EVAL`/`EVALSHA`).              |
+| `set-nx`  | A custom driver uses a guarded primitive such as `SET NX PX` plus reads. |
+| `get-set` | No atomic consume path; ZinTrust uses GET/SET counters.                  |
+
+For `RateLimiter.configure({ store: 'redis' })`, the Redis gateway must allow:
+
+| Mode            | Required Redis commands                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `eval`          | `EVAL` (and `EVALSHA` if the gateway rewrites scripts), plus `TIME`, `GET`, `PSETEX` used inside the script. |
+| `get-set`       | `GET`, `SET` (with `EX`), `DEL`.                                                                             |
+| custom `set-nx` | Whatever the driver uses, typically `SET ... NX PX`, `GET`, `PTTL`.                                          |
+
+If policy blocks `EVAL`, either allow it for the rate-limit key space or accept
+approximate counters. `REDIS_RATE_LIMIT_MODE=eval|get-set` overrides the core
+Redis driver's transport-based default.
+
+An application can supply its own atomic consumer, for example one backed by a
+Durable Object or a server-side hook:
+
+```typescript
+RateLimiter.configure({
+  store: 'redis',
+  consumeRateLimit: async (key, windowMs) => {
+    // Return { count, resetTime } for the namespaced key.
+    return atomicCounter.consume(key, windowMs);
+  },
+});
+```
 
 You can also select a store per middleware instance:
 

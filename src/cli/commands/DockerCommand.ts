@@ -1,5 +1,6 @@
 import type { CommandOptions, IBaseCommand } from '@cli/BaseCommand';
 import { BaseCommand } from '@cli/BaseCommand';
+import { CloudflareProjectConfig } from '@cli/cloudflare/CloudflareProjectConfig';
 import { DockerPushCommand } from '@cli/commands/DockerPushCommand';
 import { SpawnUtil } from '@cli/utils/spawn';
 import { Logger } from '@config/logger';
@@ -52,6 +53,13 @@ const resolveWranglerConfig = (cwd: string, options: DockerCommandOptions): stri
 
   const fallback = resolveDefaultWranglerConfig(cwd);
   if (typeof fallback === 'string' && fallback.length > 0) return fallback;
+
+  const cfConfigPath = CloudflareProjectConfig.findCfConfigPath(cwd);
+  if (cfConfigPath !== undefined) {
+    throw ErrorFactory.createCliError(
+      'Wrangler config not found. This project uses cf (cloudflare.config.ts), but the Docker/containers command still requires a Wrangler configuration. Expected wrangler.containers-proxy.jsonc (or wrangler.jsonc/toml).'
+    );
+  }
 
   throw ErrorFactory.createCliError(
     'Wrangler config not found. Expected wrangler.containers-proxy.jsonc (or wrangler.jsonc/toml).'

@@ -11,6 +11,7 @@ import {
 
 // Minimal interface to avoid importing internal core types
 export interface CacheDriver {
+  rateLimitMode?: 'eval' | 'set-nx' | 'get-set';
   consumeRateLimit?(key: string, windowMs: number): Promise<{ count: number; resetTime: number }>;
   get<T>(key: string): Promise<T | null>;
   set<T>(key: string, value: T, ttl?: number): Promise<void>;
@@ -177,6 +178,7 @@ const createCacheOperations = <TClient>(
   const failureState = createCacheFailureState();
 
   return {
+    rateLimitMode: 'eval',
     async consumeRateLimit(
       key: string,
       windowMs: number

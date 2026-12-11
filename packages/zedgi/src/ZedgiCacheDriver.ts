@@ -20,6 +20,7 @@ const createDriver = (config: ZedgiRedisCacheConfig): CacheDriver => {
   const redis = (): RedisClient => ZedgiRuntime.redis(config);
 
   return {
+    rateLimitMode: 'get-set',
     async get<T>(key: string): Promise<T | null> {
       const value = await redis().get(key);
       return value === null ? null : safeJsonParse<T>(value);

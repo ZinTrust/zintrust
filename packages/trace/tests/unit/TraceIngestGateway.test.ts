@@ -15,11 +15,12 @@ const BASE_PATH = '/zin/trace/write';
 const createRequest = (
   path: string,
   body: JsonRecord,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  rawBody?: string
 ): IRequest => {
   const request = {
     body,
-    context: { rawBodyText: JSON.stringify(body) },
+    context: { rawBodyText: rawBody ?? JSON.stringify(body) },
     getBody: () => body,
     getHeaders: () => headers,
     getMethod: () => 'POST',
@@ -154,6 +155,40 @@ describe('TraceIngestGateway', () => {
     expect(storage.writeEntry).toHaveBeenCalledWith(entry);
     expect(state.statusCode).toBe(200);
     expect(state.body).toEqual({ ok: true });
+  });
+
+  it('persists the signed raw payload instead of a sanitized request body', async () => {
+    const html = '<html><body><table><tr><td>Top up</td></tr></table></body></html>';
+    const entry: ITraceEntry = {
+      uuid: 'uuid-mail-1',
+      batchId: 'batch-mail-1',
+      type: 'mail',
+      content: {
+        to: 'user@example.com',
+        subject: 'Top up',
+        html,
+        hostname: 'host',
+      },
+      tags: [],
+      isLatest: true,
+      createdAt: 3,
+    };
+
+    const signedBody = { entry };
+    // Simulate a global sanitizeBody middleware having stripped the tags.
+    const sanitizedBody = {
+      entry: { ...entry, content: { ...entry.content, html: 'Top up' } },
+    };
+
+    const headers = await signBody(BASE_PATH, signedBody, 'trace-key', 'trace-secret', 'nonce-raw');
+    const req = createRequest(BASE_PATH, sanitizedBody, headers, JSON.stringify(signedBody));
+    const { response, state } = createResponse();
+    const { handler, storage } = getRouteHandler(BASE_PATH);
+
+    await handler(req, response);
+
+    expect(storage.writeEntry).toHaveBeenCalledWith(entry);
+    expect(state.statusCode).toBe(200);
   });
 
   it('rejects invalid signatures', async () => {

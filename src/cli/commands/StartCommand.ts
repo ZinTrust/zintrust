@@ -1,4 +1,5 @@
 import { BaseCommand, type CommandOptions, type IBaseCommand } from '@cli/BaseCommand';
+import { CloudflareProjectConfig } from '@cli/cloudflare/CloudflareProjectConfig';
 import { withWranglerDevVarsSnapshot } from '@cli/cloudflare/CloudflareWranglerDevEnv';
 import { ErrorHandler } from '@cli/ErrorHandler';
 import {
@@ -26,6 +27,7 @@ type StartModeInput = 'development' | 'dev' | 'production' | 'pro' | 'prod' | 't
 type StartCommandOptions = CommandOptions & {
   wrangler?: boolean;
   wg?: boolean;
+  cf?: boolean;
   wranglerConfig?: string;
   host?: string;
   ip?: string;
@@ -41,7 +43,7 @@ type StartCommandOptions = CommandOptions & {
   envPath?: string;
 };
 
-type StartVariant = 'node' | 'wrangler' | 'deno' | 'lambda';
+type StartVariant = 'node' | 'wrangler' | 'cf' | 'deno' | 'lambda';
 
 type PackageJson = { name?: unknown; scripts?: Record<string, unknown> };
 
@@ -287,23 +289,25 @@ const assertCompatibleStartVariant = (
   if (!isCloudflareRuntimeRequest(configuredRuntime)) return;
 
   throw ErrorFactory.createCliError(
-    'Error: Cloudflare runtime requires Wrangler dev mode. Run "zin start --wg" (or "zin s --wg") instead of plain "zin start".'
+    'Error: Cloudflare runtime requires Cloudflare dev mode. Run "zin start --wg" (or "zin s --wg") for Wrangler, or "zin s --cf" for cf, instead of plain "zin start".'
   );
 };
 
 const resolveStartVariant = (options: StartCommandOptions): StartVariant => {
   const wantWrangler = options.wrangler === true || options.wg === true;
+  const wantCf = options.cf === true;
   const wantDeno = options.deno === true;
   const wantLambda = options.lambda === true;
 
-  const enabled = [wantWrangler, wantDeno, wantLambda].filter(Boolean).length;
+  const enabled = [wantWrangler, wantCf, wantDeno, wantLambda].filter(Boolean).length;
   if (enabled > 1) {
     throw ErrorFactory.createCliError(
-      'Error: Choose only one of --wrangler/--wg, --deno, or --lambda.'
+      'Error: Choose only one of --wrangler/--wg, --cf, --deno, or --lambda.'
     );
   }
 
   if (wantWrangler) return 'wrangler';
+  if (wantCf) return 'cf';
   if (wantDeno) return 'deno';
   if (wantLambda) return 'lambda';
   return 'node';
@@ -509,15 +513,6 @@ const hasDevScript = (packageJson: { scripts?: Record<string, unknown> }): boole
   return typeof scripts['dev'] === 'string' && scripts['dev'] !== '';
 };
 
-const findWranglerConfig = (cwd: string): string | undefined => {
-  const candidates = ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc'];
-  for (const candidate of candidates) {
-    const full = path.join(cwd, candidate);
-    if (existsSync(full)) return full;
-  }
-  return undefined;
-};
-
 const resolveWranglerEntry = (cwd: string): string | undefined => {
   const indexEntry = path.join(cwd, 'src/index.ts');
   if (existsSync(indexEntry)) return 'src/index.ts';
@@ -623,12 +618,25 @@ const resolveWranglerDevConfig = (
   const normalizedConfig = typeof wranglerConfig === 'string' ? wranglerConfig.trim() : '';
   const explicitConfigFullPath =
     normalizedConfig.length > 0 ? path.join(context.cwd, normalizedConfig) : undefined;
-  const configPath = explicitConfigFullPath ?? findWranglerConfig(context.cwd);
   const entry = resolveWranglerEntry(context.cwd);
 
-  if (explicitConfigFullPath !== undefined && !existsSync(explicitConfigFullPath)) {
-    throw ErrorFactory.createCliError(`Error: Wrangler config not found: ${normalizedConfig}`);
+  if (explicitConfigFullPath !== undefined) {
+    if (!existsSync(explicitConfigFullPath)) {
+      throw ErrorFactory.createCliError(`Error: Wrangler config not found: ${normalizedConfig}`);
+    }
+    return { normalizedConfig, configPath: explicitConfigFullPath, entry };
   }
+
+  // Detect the project's Cloudflare CLI before falling back to an entrypoint so a
+  // cf project never launches `wrangler dev` against a stray src/index.ts.
+  const projectConfig = CloudflareProjectConfig.resolve(context.cwd);
+  if (projectConfig.cli === 'cf') {
+    throw ErrorFactory.createCliError(
+      "Error: This project is configured for cf (cloudflare.config.ts); run 'zin s --cf' or 'cf dev' instead."
+    );
+  }
+
+  const configPath = projectConfig.cli === 'wrangler' ? projectConfig.configPath : undefined;
 
   if (configPath === undefined && entry === undefined) {
     throw ErrorFactory.createCliError(
@@ -755,6 +763,127 @@ const executeWranglerStart = async (
     }
   );
   process.exit(exitCode);
+};
+
+const buildCfDevArgs = (args: { port: number | undefined; host: string | undefined }): string[] => {
+  const cfArgs: string[] = ['dev'];
+  const forwarded: string[] = [];
+
+  if (typeof args.port === 'number') {
+    forwarded.push('--port', String(args.port));
+  }
+  if (args.host !== undefined) {
+    forwarded.push('--ip', args.host);
+  }
+
+  if (forwarded.length > 0) {
+    cfArgs.push('--', ...forwarded);
+  }
+
+  return cfArgs;
+};
+
+const executeCfStart = async (
+  cmd: IBaseCommand,
+  context: StartContext,
+  port: number | undefined,
+  runtime: string | undefined,
+  envName: string | undefined,
+  hostAddress: string | undefined,
+  wranglerConfig: string | undefined
+): Promise<void> => {
+  if (runtime !== undefined) {
+    throw ErrorFactory.createCliError(
+      'Error: --runtime is not supported with --cf (cf controls the Workers runtime).'
+    );
+  }
+  if (envName !== undefined) {
+    throw ErrorFactory.createCliError('Error: --env is only supported with --wrangler/--wg.');
+  }
+  if (wranglerConfig !== undefined) {
+    throw ErrorFactory.createCliError(
+      'Error: --wrangler-config is only supported with --wrangler/--wg.'
+    );
+  }
+
+  const projectConfig = CloudflareProjectConfig.resolve(context.cwd);
+  if (projectConfig.cli !== 'cf') {
+    throw ErrorFactory.createCliError(
+      projectConfig.cli === 'wrangler'
+        ? 'Error: --cf requires cloudflare.config.ts, but this project uses Wrangler. Use --wg instead.'
+        : "Error: --cf requires cloudflare.config.ts. Run 'cf migrate' first."
+    );
+  }
+
+  const host = resolveWranglerHost(hostAddress);
+  if (host !== undefined && !isLoopbackHost(host)) {
+    ErrorHandler.visible.warn(
+      `Binding cf dev to non-loopback address ${host} exposes the development server to your local network.`
+    );
+  }
+
+  logMySqlProxyHint(cmd);
+  cmd.info('Starting in cf dev mode...');
+
+  const exitCode = await SpawnUtil.spawnAndWait({
+    command: 'cf',
+    args: buildCfDevArgs({ port, host }),
+    cwd: context.cwd,
+    env: {
+      ...buildStartEnv(context.projectRoot),
+      WORKER_ENABLED: 'false',
+      CLOUDFLARE_WORKER: 'true',
+      DOCKER_WORKER: 'false',
+    },
+  });
+  process.exit(exitCode);
+};
+
+const resolveWranglerConfigOption = (options: StartCommandOptions): string | undefined => {
+  const value = typeof options.wranglerConfig === 'string' ? options.wranglerConfig.trim() : '';
+  return value === '' ? undefined : value;
+};
+
+const executeCloudflareVariant = async (args: {
+  variant: StartVariant;
+  cmd: IBaseCommand;
+  context: StartContext;
+  options: StartCommandOptions;
+  port: number | undefined;
+  runtime: string | undefined;
+  envName: string;
+}): Promise<boolean> => {
+  const { variant } = args;
+  if (variant !== 'wrangler' && variant !== 'cf') return false;
+
+  const wranglerConfig = resolveWranglerConfigOption(args.options);
+  const envName = args.envName === '' ? undefined : args.envName;
+  const hostAddress = args.options.host ?? args.options.ip;
+
+  if (variant === 'wrangler') {
+    await executeWranglerStart(
+      args.cmd,
+      args.context,
+      args.port,
+      args.runtime,
+      envName,
+      hostAddress,
+      wranglerConfig,
+      resolveEnvPath(args.options, args.context.projectRoot)
+    );
+    return true;
+  }
+
+  await executeCfStart(
+    args.cmd,
+    args.context,
+    args.port,
+    args.runtime,
+    envName,
+    hostAddress,
+    wranglerConfig
+  );
+  return true;
 };
 
 const isUnsafeWranglerBootstrapSource = (source: string): boolean => {
@@ -1036,25 +1165,16 @@ const executeStart = async (options: StartCommandOptions, cmd: IBaseCommand): Pr
     ...(typeof cacheEnabled === 'boolean' ? { cacheEnabled } : {}),
   });
 
-  if (variant === 'wrangler') {
-    const wranglerConfig =
-      typeof options.wranglerConfig === 'string' && options.wranglerConfig.trim() !== ''
-        ? options.wranglerConfig.trim()
-        : undefined;
-    const envPath = resolveEnvPath(options, context.projectRoot);
-
-    await executeWranglerStart(
-      cmd,
-      context,
-      port,
-      runtime,
-      envName === '' ? undefined : envName,
-      options.host ?? options.ip,
-      wranglerConfig,
-      envPath
-    );
-    return;
-  }
+  const cloudflareHandled = await executeCloudflareVariant({
+    variant,
+    cmd,
+    context,
+    options,
+    port,
+    runtime,
+    envName,
+  });
+  if (cloudflareHandled) return;
 
   if (envName !== '') {
     throw ErrorFactory.createCliError('Error: --env is only supported with --wrangler/--wg.');
@@ -1081,6 +1201,7 @@ export const StartCommand = Object.freeze({
       command
         .option('--wrangler', 'Start with Wrangler dev mode (Cloudflare Workers)')
         .option('--wg', 'Alias for --wrangler')
+        .option('--cf', 'Start with cf dev mode (Cloudflare Workers, cloudflare.config.ts)')
         .option('--deno', 'Start a local server using the Deno runtime adapter')
         .option('--lambda', 'Start a local server using the AWS Lambda runtime adapter')
         .option('--cache', 'Enable cache functionality')
@@ -1091,8 +1212,8 @@ export const StartCommand = Object.freeze({
         .option('--no-root-env', 'Skip root project .env files for standalone service start')
         .option('--mode <development|production|testing>', 'Override app mode')
         .option('--env <name>', 'Wrangler environment name (Wrangler mode only)')
-        .option('--host <addr>', 'Wrangler bind address (Wrangler mode only)')
-        .option('--ip <addr>', 'Alias for --host (Wrangler mode only)')
+        .option('--host <addr>', 'Cloudflare dev bind address (--wg or --cf)')
+        .option('--ip <addr>', 'Alias for --host (--wg or --cf)')
         .option(
           '--env-path <path>',
           'Explicit env directory or .env file path for standalone service start'
@@ -1104,7 +1225,7 @@ export const StartCommand = Object.freeze({
 
     const cmd: IBaseCommand = BaseCommand.create({
       name: 'start',
-      description: 'Start the application (dev watch, production, or Wrangler mode)',
+      description: 'Start the application (dev watch, production, Wrangler, or cf mode)',
       addOptions,
       execute: async (options: CommandOptions): Promise<void> =>
         executeStart(options as StartCommandOptions, cmd),

@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/db-mysql",
-  "version": "5.1.1",
+  "version": "5.3.1",
   "description": "MySQL and MariaDB database adapter for ZinTrust.",
   "private": false,
   "type": "module",

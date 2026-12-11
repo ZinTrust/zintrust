@@ -82,6 +82,76 @@ describe('patch coverage: RedisDriver ioredis branches', () => {
     await expect(driver.clear()).resolves.toBeUndefined();
   });
 
+  it('advertises rate-limit capability from the transport and env override', async () => {
+    vi.resetModules();
+    const envState: Record<string, unknown> = {
+      NODE_ENV: 'development',
+      REDIS_HOST: 'localhost',
+      REDIS_PORT: 6379,
+      USE_REDIS_PROXY: false,
+      USE_ZEDGI: false,
+      REDIS_RATE_LIMIT_MODE: '',
+    };
+    vi.doMock('@config/env', () => ({
+      Env: {
+        get NODE_ENV() {
+          return envState['NODE_ENV'];
+        },
+        get REDIS_HOST() {
+          return envState['REDIS_HOST'];
+        },
+        get REDIS_PORT() {
+          return envState['REDIS_PORT'];
+        },
+        get USE_REDIS_PROXY() {
+          return envState['USE_REDIS_PROXY'];
+        },
+        get USE_ZEDGI() {
+          return envState['USE_ZEDGI'];
+        },
+        get: (key: string, fallback = '') =>
+          typeof envState[key] === 'string' ? (envState[key] as string) : fallback,
+        getInt: (key: string, fallback = 0) =>
+          typeof envState[key] === 'number' ? (envState[key] as number) : fallback,
+      },
+    }));
+    vi.doMock('@config/cloudflare', () => ({ Cloudflare: { getWorkersEnv: () => null } }));
+    vi.doMock('@config/logger', () => ({
+      Logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+    }));
+    const client = {
+      get: vi.fn(),
+      set: vi.fn(),
+      del: vi.fn(),
+      flushdb: vi.fn(),
+      exists: vi.fn(),
+      eval: vi.fn(),
+    };
+    vi.doMock('@config/workers', () => ({ createRedisConnection: () => client }));
+
+    const direct = await import('@/cache/drivers/RedisDriver');
+    expect(direct.RedisDriver.create().rateLimitMode).toBe('eval');
+
+    envState['REDIS_RATE_LIMIT_MODE'] = 'eval';
+    vi.resetModules();
+    const explicitEval = await import('@/cache/drivers/RedisDriver');
+    expect(explicitEval.RedisDriver.create().rateLimitMode).toBe('eval');
+
+    envState['REDIS_RATE_LIMIT_MODE'] = 'get-set';
+    vi.resetModules();
+    const configured = await import('@/cache/drivers/RedisDriver');
+    expect(configured.RedisDriver.create().rateLimitMode).toBe('get-set');
+
+    envState['REDIS_RATE_LIMIT_MODE'] = '';
+    envState['USE_ZEDGI'] = true;
+    vi.resetModules();
+    const { registerZedgiRedisExecutor } = await import('@/tools/redis/RedisTransport');
+    registerZedgiRedisExecutor(vi.fn());
+    const zedgi = await import('@/cache/drivers/RedisDriver');
+    expect(zedgi.RedisDriver.create().rateLimitMode).toBe('get-set');
+    registerZedgiRedisExecutor(undefined);
+  });
+
   it('exercises increment, decrement, and many (mget fallback) paths on ioredis client', async () => {
     vi.resetModules();
 

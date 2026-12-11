@@ -150,6 +150,24 @@ describe('@zintrust/zedgi drivers', () => {
     expect(redisClient.call).toHaveBeenCalledWith('FLUSHDB');
   });
 
+  it('preserves the Redis executor cause in the message and details', async () => {
+    const { createZedgiRedisExecutor } = await import('@/../packages/zedgi/src/ZedgiRedisExecutor');
+    const cause = new Error('EVAL is not allowed by this gateway');
+    redisClient.call.mockRejectedValueOnce(cause);
+
+    const executor = createZedgiRedisExecutor();
+    await expect(executor({}, 'EVAL', ['return 1'])).rejects.toMatchObject({
+      message: expect.stringContaining('EVAL is not allowed by this gateway'),
+      details: cause,
+    });
+
+    redisClient.call.mockRejectedValueOnce('string failure');
+    await expect(executor({}, 'EVAL', ['return 1'])).rejects.toMatchObject({
+      message: expect.stringContaining('string failure'),
+      details: 'string failure',
+    });
+  });
+
   it('maps database calls and records write-only transactions', async () => {
     const { ZedgiDatabaseAdapter } = await import('@/../packages/zedgi/src/ZedgiDatabaseAdapter');
     const adapter = ZedgiDatabaseAdapter.create({

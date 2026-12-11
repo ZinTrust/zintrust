@@ -3,7 +3,7 @@
  * Zero-dependency implementation using Node.js native net module
  */
 
-import type { CacheDriver } from '@cache/CacheDriver';
+import type { CacheDriver, CacheRateLimitMode } from '@cache/CacheDriver';
 import { parseRateLimitState, RATE_LIMIT_CONSUME_SCRIPT } from '@cache/RateLimitStore';
 import { Cloudflare } from '@config/cloudflare';
 import { Env } from '@config/env';
@@ -12,6 +12,7 @@ import { createRedisConnection } from '@config/workers';
 import { ErrorFactory } from '@exceptions/ZintrustError';
 import * as net from '@node-singletons/net';
 import { RedisKeys } from '@tools/redis/RedisKeyManager';
+import { resolveRedisTransportMode } from '@tools/redis/RedisTransport';
 
 type RedisClientLike = {
   get: (key: string) => Promise<string | null>;
@@ -101,9 +102,17 @@ const createIoredisClient = (params: {
   }
 };
 
+const resolveRateLimitMode = (): CacheRateLimitMode => {
+  const override = Env.get('REDIS_RATE_LIMIT_MODE', '').trim().toLowerCase();
+  if (override === 'eval' || override === 'get-set') return override;
+  // Zedgi's call escape hatch may deny arbitrary Lua while permitting GET/SET.
+  return resolveRedisTransportMode() === 'zedgi' ? 'get-set' : 'eval';
+};
+
 // Redis driver objects keep each cache operation together for parity across transports.
 // eslint-disable-next-line max-lines-per-function
 const createCacheDriverFromIoredisClient = (client: RedisClientLike): CacheDriver => ({
+  rateLimitMode: typeof client.eval === 'function' ? resolveRateLimitMode() : 'get-set',
   async consumeRateLimit(key, windowMs) {
     if (typeof client.eval !== 'function') {
       throw ErrorFactory.createConfigError('Redis rate limiting requires atomic EVAL support');
@@ -406,6 +415,7 @@ const createTcpCacheDriver = (): CacheDriver => {
   const sendCommand = createTcpSendCommand({ connect, commandTimeoutMs });
 
   return {
+    rateLimitMode: 'get-set',
     async get<T>(key: string): Promise<T | null> {
       try {
         const prefixedKey = RedisKeys.createCacheKey(key);
