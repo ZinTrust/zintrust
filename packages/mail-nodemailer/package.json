@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/mail-nodemailer",
-  "version": "5.2.1",
+  "version": "5.3.1",
   "description": "Nodemailer mail driver for ZinTrust.",
   "private": false,
   "type": "module",
