@@ -166,6 +166,7 @@ For the full workflow, Cloudflare examples, `.env.pack` local development suppor
 | `REDIS_PROXY_REQUIRE_SIGNING`   | `true`                       | Require request signing.                                                                   |
 | `REDIS_PROXY_SIGNING_WINDOW_MS` | `ZT_PROXY_SIGNING_WINDOW_MS` | Allowed clock skew window.                                                                 |
 | `USE_REDIS_PROXY`               | `false`                      | Allows Redis proxy transports. Pair it with `REDIS_RPC_URL` for Redis RPC or `REDIS_PROXY_URL` for the legacy HTTP Redis command proxy. |
+| `REDIS_RATE_LIMIT_MODE`         | empty (auto)                 | Core Redis rate-limit capability override: `eval` or `get-set`. |
 | `REDIS_PROXY_HEADERS_*`         | empty                        | Custom headers to send with proxy requests (e.g., `REDIS_PROXY_HEADERS_X_Tracing_Id=123`). |
 
 ## Redis RPC

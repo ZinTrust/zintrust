@@ -296,7 +296,7 @@ export type { CacheConfig, CacheConfigOverrides } from '@config/cache';
 
 // Cache helpers
 export { Cache, cache } from '@cache/Cache';
-export type { CacheDriver } from '@cache/CacheDriver';
+export type { CacheDriver, CacheRateLimitMode } from '@cache/CacheDriver';
 
 export { registerCachesFromRuntimeConfig } from '@cache/CacheRuntimeRegistration';
 

@@ -35,6 +35,7 @@ export const RedisProxyAdapter = Object.freeze({
     const client = createProxyClient();
 
     return {
+      rateLimitMode: 'get-set',
       async get<T>(key: string): Promise<T | null> {
         const result = await client.get(key);
         if (result === null) return null;

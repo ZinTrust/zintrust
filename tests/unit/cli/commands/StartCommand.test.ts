@@ -731,6 +731,7 @@ export default { async fetch(request, env, ctx) { await getKernel(); return clou
       expect.objectContaining({
         command: 'cf',
         args: ['dev'],
+        cwd: process.cwd(),
       })
     );
   });
@@ -775,6 +776,30 @@ export default { async fetch(request, env, ctx) { await getKernel(); return clou
   it('should reject --cf combined with --wg', async () => {
     const command = StartCommand.create();
     await expect(command.execute({ cf: true, wg: true })).rejects.toThrow(/Choose only one/);
+  });
+
+  it('should reject --wg when the project uses cf even if a src/index.ts entry exists', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) => {
+      const value = p.toString();
+      return value.endsWith('cloudflare.config.ts') || value.endsWith('src/index.ts');
+    });
+
+    await expect(command.execute({ wrangler: true })).rejects.toThrow(/configured for cf/);
+    expect(SpawnUtil.spawnAndWait).not.toHaveBeenCalled();
+  });
+
+  it('should reject --wg when both cloudflare.config.ts and a wrangler config exist', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) => {
+      const value = p.toString();
+      return value.endsWith('cloudflare.config.ts') || value.endsWith('wrangler.jsonc');
+    });
+
+    await expect(command.execute({ wrangler: true })).rejects.toThrow(
+      /Both cloudflare\.config\.ts and wrangler\.jsonc are present/
+    );
+    expect(SpawnUtil.spawnAndWait).not.toHaveBeenCalled();
   });
 
   it('should use wrangler entry if config is missing', async () => {
@@ -968,7 +993,9 @@ export default { async fetch(request, env, ctx) { await getKernel(); return clou
 
   it('should reach return after wrangler start (coverage)', async () => {
     const command = StartCommand.create();
-    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.existsSync).mockImplementation(
+      (p: any) => !p.toString().endsWith('cloudflare.config.ts')
+    );
     vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ name: 'my-app' }));
     vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
 

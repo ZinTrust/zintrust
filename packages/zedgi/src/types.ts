@@ -24,6 +24,7 @@ export type ZedgiQueueConfig = {
 };
 
 export type CacheDriver = {
+  rateLimitMode?: 'eval' | 'set-nx' | 'get-set';
   get<T>(key: string): Promise<T | null>;
   many?<T>(keys: string[]): Promise<(T | null)[]>;
   set<T>(key: string, value: T, ttl?: number): Promise<void>;

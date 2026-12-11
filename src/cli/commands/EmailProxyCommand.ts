@@ -123,7 +123,7 @@ const warnOnMissingSigningSecret = (): void => {
 };
 
 const addOptions = (command: Command): void => {
-  command.option('-c, --config <path>', 'Wrangler config file', DEFAULT_CONFIG);
+  command.option('-c, --config <path>', `Wrangler config file (default: ${DEFAULT_CONFIG})`);
   command.option('--port <port>', 'Local Wrangler dev port', '5777');
   command.option('--watch', 'Auto-restart proxy on file changes');
   command.option('--binding <name>', 'send_email binding name', DEFAULT_BINDING);

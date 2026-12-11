@@ -513,15 +513,6 @@ const hasDevScript = (packageJson: { scripts?: Record<string, unknown> }): boole
   return typeof scripts['dev'] === 'string' && scripts['dev'] !== '';
 };
 
-const findWranglerConfig = (cwd: string): string | undefined => {
-  const candidates = ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc'];
-  for (const candidate of candidates) {
-    const full = path.join(cwd, candidate);
-    if (existsSync(full)) return full;
-  }
-  return undefined;
-};
-
 const resolveWranglerEntry = (cwd: string): string | undefined => {
   const indexEntry = path.join(cwd, 'src/index.ts');
   if (existsSync(indexEntry)) return 'src/index.ts';
@@ -627,21 +618,29 @@ const resolveWranglerDevConfig = (
   const normalizedConfig = typeof wranglerConfig === 'string' ? wranglerConfig.trim() : '';
   const explicitConfigFullPath =
     normalizedConfig.length > 0 ? path.join(context.cwd, normalizedConfig) : undefined;
-  const configPath = explicitConfigFullPath ?? findWranglerConfig(context.cwd);
   const entry = resolveWranglerEntry(context.cwd);
 
-  if (explicitConfigFullPath !== undefined && !existsSync(explicitConfigFullPath)) {
-    throw ErrorFactory.createCliError(`Error: Wrangler config not found: ${normalizedConfig}`);
+  if (explicitConfigFullPath !== undefined) {
+    if (!existsSync(explicitConfigFullPath)) {
+      throw ErrorFactory.createCliError(`Error: Wrangler config not found: ${normalizedConfig}`);
+    }
+    return { normalizedConfig, configPath: explicitConfigFullPath, entry };
   }
 
-  if (configPath === undefined && entry === undefined) {
-    const projectConfig = CloudflareProjectConfig.resolve(context.cwd);
-    const cfHint =
-      projectConfig.cli === 'cf'
-        ? " This project is configured for cf (cloudflare.config.ts); run 'zin s --cf' or 'cf dev' instead."
-        : '';
+  // Detect the project's Cloudflare CLI before falling back to an entrypoint so a
+  // cf project never launches `wrangler dev` against a stray src/index.ts.
+  const projectConfig = CloudflareProjectConfig.resolve(context.cwd);
+  if (projectConfig.cli === 'cf') {
     throw ErrorFactory.createCliError(
-      `Error: wrangler config not found (wrangler.toml/json). Run 'wrangler init' first.${cfHint}`
+      "Error: This project is configured for cf (cloudflare.config.ts); run 'zin s --cf' or 'cf dev' instead."
+    );
+  }
+
+  const configPath = projectConfig.cli === 'wrangler' ? projectConfig.configPath : undefined;
+
+  if (configPath === undefined && entry === undefined) {
+    throw ErrorFactory.createCliError(
+      "Error: wrangler config not found (wrangler.toml/json). Run 'wrangler init' first."
     );
   }
 
@@ -829,6 +828,7 @@ const executeCfStart = async (
   const exitCode = await SpawnUtil.spawnAndWait({
     command: 'cf',
     args: buildCfDevArgs({ port, host }),
+    cwd: context.cwd,
     env: {
       ...buildStartEnv(context.projectRoot),
       WORKER_ENABLED: 'false',

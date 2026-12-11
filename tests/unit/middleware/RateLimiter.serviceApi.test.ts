@@ -137,6 +137,115 @@ describe('RateLimiter store delegation', () => {
     expect(consumeRateLimit).toHaveBeenCalledWith(expect.stringContaining('atomic'), 60_000);
   });
 
+  it('falls back to GET/SET when the driver advertises rateLimitMode=get-set', async () => {
+    const consumeRateLimit = vi.fn();
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        count: 1,
+        resetTime: Date.now() + 60_000,
+      });
+    const set = vi.fn().mockResolvedValue(undefined);
+    const warn = vi.fn();
+    vi.doMock('@cache/Cache', () => ({
+      Cache: {
+        store: () => ({
+          get,
+          set,
+          delete: vi.fn(),
+          getDriver: () => ({ consumeRateLimit, rateLimitMode: 'get-set' }),
+        }),
+      },
+    }));
+    vi.doMock('@config/logger', () => ({ Logger: { warn } }));
+    vi.resetModules();
+    const { RateLimiter } = await import('@/middleware/RateLimiter');
+
+    RateLimiter.configure({ store: 'redis' });
+    expect(await RateLimiter.attempt('fallback', 1, 60)).toBe(true);
+    expect(await RateLimiter.attempt('fallback', 1, 60)).toBe(false);
+
+    expect(consumeRateLimit).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Rate-limit store 'redis'"),
+      expect.objectContaining({
+        store: 'redis',
+        capability: 'consumeRateLimit',
+        reason: 'rateLimitMode=get-set',
+      })
+    );
+  });
+
+  it('falls back once when the Redis gateway denies EVAL', async () => {
+    const denial = Object.assign(new Error('gateway rejected the command'), {
+      details: new Error('NOPERM this user has no permissions to run EVAL'),
+    });
+    const consumeRateLimit = vi.fn().mockRejectedValueOnce(denial);
+    const get = vi.fn().mockResolvedValue(null);
+    const set = vi.fn().mockResolvedValue(undefined);
+    const warn = vi.fn();
+    vi.doMock('@cache/Cache', () => ({
+      Cache: {
+        store: () => ({
+          get,
+          set,
+          delete: vi.fn(),
+          getDriver: () => ({ consumeRateLimit, rateLimitMode: 'eval' }),
+        }),
+      },
+    }));
+    vi.doMock('@config/logger', () => ({ Logger: { warn } }));
+    vi.resetModules();
+    const { RateLimiter } = await import('@/middleware/RateLimiter');
+
+    RateLimiter.configure({ store: 'redis' });
+    expect(await RateLimiter.attempt('denied', 1, 60)).toBe(true);
+    expect(await RateLimiter.attempt('denied', 1, 60)).toBe(true);
+
+    expect(consumeRateLimit).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Rate-limit store 'redis'"),
+      expect.objectContaining({
+        store: 'redis',
+        capability: 'consumeRateLimit',
+        reason: 'redis.eval',
+        error: expect.stringContaining('EVAL'),
+      })
+    );
+  });
+
+  it('uses an application-provided atomic consumer', async () => {
+    const consumeRateLimit = vi.fn().mockResolvedValue({
+      count: 1,
+      resetTime: Date.now() + 60_000,
+    });
+    const get = vi.fn();
+    const set = vi.fn();
+    vi.doMock('@cache/Cache', () => ({
+      Cache: {
+        store: () => ({ get, set, delete: vi.fn(), getDriver: () => ({}) }),
+      },
+    }));
+    vi.resetModules();
+    const { RateLimiter } = await import('@/middleware/RateLimiter');
+
+    RateLimiter.configure({ store: 'redis', consumeRateLimit });
+    expect(await RateLimiter.attempt('custom', 1, 60)).toBe(true);
+
+    expect(consumeRateLimit).toHaveBeenCalledWith(
+      expect.stringContaining('zintrust:ratelimit:service:custom'),
+      60_000
+    );
+    expect(get).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it('configure({store:"redis"}) should delegate to Cache.store("redis") for service API', async () => {
     vi.resetModules();
 

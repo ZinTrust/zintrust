@@ -163,7 +163,7 @@ export { registerDatabasesFromRuntimeConfig } from '@orm/DatabaseRuntimeRegistra
 
 // Cache primitives
 export { Cache, cache } from '@cache/Cache';
-export type { CacheDriver } from '@cache/CacheDriver';
+export type { CacheDriver, CacheRateLimitMode } from '@cache/CacheDriver';
 export { CacheDriverRegistry } from '@cache/CacheDriverRegistry';
 export { registerCachesFromRuntimeConfig } from '@cache/CacheRuntimeRegistration';
 

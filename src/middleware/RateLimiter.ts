@@ -5,6 +5,7 @@
  */
 
 import { Cache } from '@cache/Cache';
+import type { CacheRateLimitMode } from '@cache/CacheDriver';
 import { Env } from '@config/env';
 import { Logger } from '@config/logger';
 import { createHash } from '@node-singletons/crypto';
@@ -37,10 +38,20 @@ export interface RateLimitOptions {
    * - 'db' uses Cache.store('mongodb')
    */
   store?: RateLimitStoreName;
+  /**
+   * Optional application-provided atomic consumer. It receives the namespaced
+   * rate-limit key and the window in milliseconds.
+   */
+  consumeRateLimit?: RateLimitAtomicConsumer;
   onFailure?: MiddlewareFailureResponder;
 }
 
 export type RateLimitStoreName = 'memory' | 'redis' | 'kv' | 'db';
+
+export type RateLimitAtomicConsumer = (
+  key: string,
+  windowMs: number
+) => Promise<{ count: number; resetTime: number }>;
 
 interface ClientState {
   count: number;
@@ -55,6 +66,8 @@ const MEMORY_CLEANUP_INTERVAL_MS = Math.max(
 
 type RateLimitStore = Readonly<{
   consume?: (key: string, windowMs: number) => Promise<ClientState>;
+  /** Mark the atomic path unusable after a capability error so later calls fall back. */
+  disableAtomicConsume?: (error: unknown) => void;
   get: (key: string) => Promise<ClientState | null>;
   set: (key: string, value: ClientState, ttlSeconds: number) => Promise<void>;
   delete: (key: string) => Promise<void>;
@@ -122,24 +135,98 @@ const createMemoryStore = (): RateLimitStore => {
   });
 };
 
+const primitiveErrorText = (value: unknown): string | undefined => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'bigint' || typeof value === 'symbol') return value.toString();
+  if (typeof value === 'function') return value.name;
+  return undefined;
+};
+
+const collectErrorText = (value: unknown, seen: WeakSet<object>, depth = 0): string => {
+  if (depth > 3) return '';
+  const primitive = primitiveErrorText(value);
+  if (primitive !== undefined) return primitive;
+  if (typeof value !== 'object' || value === null) return '';
+  if (seen.has(value)) return '';
+  seen.add(value);
+  const record = value as Record<string, unknown>;
+  return ['name', 'message', 'code', 'details', 'cause', 'error']
+    .map((key) => collectErrorText(record[key], seen, depth + 1))
+    .filter((part) => part.trim() !== '')
+    .join(' ');
+};
+
+const describeError = (error: unknown): string =>
+  collectErrorText(error, new WeakSet<object>()).trim();
+
+/**
+ * A gateway may accept GET/SET but deny EVAL. Only treat explicit Lua/script
+ * capability failures as a fallback signal; outages must still propagate.
+ */
+const isUnsupportedAtomicRateLimitError = (error: unknown): boolean => {
+  const text = describeError(error).toLowerCase();
+  if (!/(^|[^a-z])(eval|evalsha|lua|script)([^a-z]|$)/.test(text)) return false;
+  return /(not allowed|not supported|unsupported|no permissions|noperm|unknown command|disabled|forbidden|denied)/.test(
+    text
+  );
+};
+
+const resolveDriverRateLimitMode = (driver: {
+  rateLimitMode?: CacheRateLimitMode;
+  consumeRateLimit?: unknown;
+}): CacheRateLimitMode => {
+  if (
+    driver.rateLimitMode === 'eval' ||
+    driver.rateLimitMode === 'set-nx' ||
+    driver.rateLimitMode === 'get-set'
+  ) {
+    return driver.rateLimitMode;
+  }
+  // Backwards compatibility for drivers written before rateLimitMode existed.
+  return driver.consumeRateLimit === undefined ? 'get-set' : 'eval';
+};
+
 const createCacheStore = (storeName: string): RateLimitStore => {
   const store = Cache.store(storeName);
   let warned = false;
+  let atomicDisabled = false;
+
+  const warnApproximate = (capability: string, reason: string, error?: unknown): void => {
+    if (warned) return;
+    warned = true;
+    Logger.warn(
+      `Rate-limit store '${storeName}' cannot use atomic ${capability}; falling back to approximate GET/SET counters.`,
+      {
+        store: storeName,
+        capability,
+        reason,
+        ...(error === undefined ? {} : { error: describeError(error) }),
+      }
+    );
+  };
+
   return Object.freeze({
+    disableAtomicConsume(error: unknown): void {
+      if (atomicDisabled) return;
+      atomicDisabled = true;
+      warnApproximate('consumeRateLimit', 'redis.eval', error);
+    },
     get consume(): RateLimitStore['consume'] {
+      if (atomicDisabled) return undefined;
       const driver = store.getDriver?.();
       const atomicConsume = driver?.consumeRateLimit?.bind(driver);
-      if (atomicConsume !== undefined) {
-        return async (key: string, windowMs: number): Promise<ClientState> =>
-          atomicConsume(key.startsWith('zt:') ? key : `zt:${key}`, windowMs);
+      if (atomicConsume === undefined) {
+        warnApproximate('consumeRateLimit', 'consumeRateLimit is not implemented');
+        return undefined;
       }
-      if (!warned) {
-        Logger.warn(
-          `Rate-limit store '${storeName}' uses approximate GET/SET counters; use a Redis driver with atomic consumeRateLimit support for distributed authentication limits.`
-        );
-        warned = true;
+      if (resolveDriverRateLimitMode(driver) === 'get-set') {
+        warnApproximate('consumeRateLimit', 'rateLimitMode=get-set');
+        return undefined;
       }
-      return undefined;
+      return async (key: string, windowMs: number): Promise<ClientState> =>
+        atomicConsume(key.startsWith('zt:') ? key : `zt:${key}`, windowMs);
     },
     async get(key: string): Promise<ClientState | null> {
       return store.get<ClientState>(key);
@@ -150,6 +237,29 @@ const createCacheStore = (storeName: string): RateLimitStore => {
     async delete(key: string): Promise<void> {
       await store.delete(key);
     },
+  });
+};
+
+const withAtomicConsumer = (
+  store: RateLimitStore,
+  consumeRateLimit?: RateLimitAtomicConsumer
+): RateLimitStore => {
+  if (consumeRateLimit === undefined) return store;
+
+  let disabled = false;
+  const disableBase = store.disableAtomicConsume;
+  return Object.freeze({
+    get consume(): RateLimitStore['consume'] {
+      return disabled ? undefined : consumeRateLimit;
+    },
+    disableAtomicConsume(error: unknown): void {
+      if (disabled) return;
+      disabled = true;
+      disableBase?.(error);
+    },
+    get: store.get,
+    set: store.set,
+    delete: store.delete,
   });
 };
 
@@ -192,8 +302,18 @@ const consume = async (params: {
 }): Promise<{ count: number; resetTime: number; allowed: boolean }> => {
   const atomicConsume = params.store.consume;
   if (atomicConsume !== undefined) {
-    const state = await atomicConsume(params.key, params.windowMs);
-    return { ...state, allowed: state.count <= params.maxRequests };
+    try {
+      const state = await atomicConsume(params.key, params.windowMs);
+      return { ...state, allowed: state.count <= params.maxRequests };
+    } catch (error) {
+      if (
+        !isUnsupportedAtomicRateLimitError(error) ||
+        params.store.disableAtomicConsume === undefined
+      ) {
+        throw error;
+      }
+      params.store.disableAtomicConsume(error);
+    }
   }
   const now = Date.now();
   const ttlSeconds = Math.max(1, Math.ceil(params.windowMs / 1000));
@@ -370,9 +490,15 @@ export const RateLimiter = Object.freeze({
    * Configure the store used by the programmatic API (attempt/tooManyAttempts/till/clear).
    * Defaults to 'memory'.
    */
-  configure(config?: { store?: RateLimitStoreName }): void {
+  configure(config?: {
+    store?: RateLimitStoreName;
+    consumeRateLimit?: RateLimitAtomicConsumer;
+  }): void {
     serviceStoreSelection = normalizeStoreName(config?.store);
-    serviceStore = resolveStore(serviceStoreSelection).store;
+    serviceStore = withAtomicConsumer(
+      resolveStore(serviceStoreSelection).store,
+      config?.consumeRateLimit
+    );
   },
 
   /**
@@ -434,7 +560,8 @@ export const RateLimiter = Object.freeze({
       };
     }
 
-    const { storeName, store } = resolveStore(config.store);
+    const { storeName, store: resolvedStore } = resolveStore(config.store);
+    const store = withAtomicConsumer(resolvedStore, config.consumeRateLimit);
     const useMemoryInstanceStore = storeName === 'memory';
 
     // Middleware store is per-instance (matches prior behavior).
