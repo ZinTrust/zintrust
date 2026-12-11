@@ -1,3 +1,4 @@
+import { CloudflareProjectConfig } from '@cli/cloudflare/CloudflareProjectConfig';
 import {
   WranglerConfig,
   type WranglerD1DatabaseConfig,
@@ -83,7 +84,15 @@ const createResolutionError = (
   );
 };
 
+const assertWranglerLocalD1Project = (projectRoot: string): void => {
+  if (CloudflareProjectConfig.resolve(projectRoot).cli !== 'cf') return;
+  throw ErrorFactory.createConfigError(
+    'Local D1 resolution is not supported for cf projects yet. Use "cf d1" commands, or run this command in a Wrangler project.'
+  );
+};
+
 const resolveTarget = (projectRoot: string, target?: string): ResolvedD1Target => {
+  assertWranglerLocalD1Project(projectRoot);
   const resolution = WranglerConfig.resolveD1Database(projectRoot, target);
   if (resolution.status !== 'resolved') {
     throw createResolutionError(resolution);
@@ -108,7 +117,7 @@ const resolveTarget = (projectRoot: string, target?: string): ResolvedD1Target =
 };
 
 const getLocalStateDir = (projectRoot: string): string =>
-  path.join(projectRoot, '.wrangler', 'state', 'v3', 'd1', 'miniflare-D1DatabaseObject');
+  CloudflareProjectConfig.getWranglerD1StateDir(projectRoot);
 
 const listCandidateSqliteFiles = (projectRoot: string): string[] => {
   const candidateDir = getLocalStateDir(projectRoot);

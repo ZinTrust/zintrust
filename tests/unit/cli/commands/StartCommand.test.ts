@@ -717,6 +717,66 @@ export default { async fetch(request, env, ctx) { await getKernel(); return clou
     await expect(command.execute({ wrangler: true })).rejects.toThrow(/wrangler config not found/);
   });
 
+  it('should start in cf mode when --cf is provided', async () => {
+    const command = StartCommand.create();
+    delete process.env['HOST'];
+    vi.mocked(fs.existsSync).mockImplementation((p: any) =>
+      p.toString().endsWith('cloudflare.config.ts')
+    );
+    vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
+
+    await expect(command.execute({ cf: true })).rejects.toThrow(/process.exit/);
+
+    expect(SpawnUtil.spawnAndWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'cf',
+        args: ['dev'],
+      })
+    );
+  });
+
+  it('forwards port and host to cf dev after --', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) =>
+      p.toString().endsWith('cloudflare.config.ts')
+    );
+    vi.mocked(SpawnUtil.spawnAndWait).mockResolvedValue(0);
+
+    await expect(command.execute({ cf: true, port: '8787', host: '127.0.0.1' })).rejects.toThrow(
+      /process.exit/
+    );
+
+    expect(SpawnUtil.spawnAndWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'cf',
+        args: ['dev', '--', '--port', '8787', '--ip', '127.0.0.1'],
+      })
+    );
+  });
+
+  it('should reject --cf when cloudflare.config.ts is missing', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+
+    await expect(command.execute({ cf: true })).rejects.toThrow(
+      /--cf requires cloudflare\.config\.ts/
+    );
+  });
+
+  it('should reject --cf when the project uses Wrangler', async () => {
+    const command = StartCommand.create();
+    vi.mocked(fs.existsSync).mockImplementation((p: any) =>
+      p.toString().endsWith('wrangler.jsonc')
+    );
+
+    await expect(command.execute({ cf: true })).rejects.toThrow(/this project uses Wrangler/);
+  });
+
+  it('should reject --cf combined with --wg', async () => {
+    const command = StartCommand.create();
+    await expect(command.execute({ cf: true, wg: true })).rejects.toThrow(/Choose only one/);
+  });
+
   it('should use wrangler entry if config is missing', async () => {
     const command = StartCommand.create();
     vi.mocked(fs.existsSync).mockImplementation((p: any) => {

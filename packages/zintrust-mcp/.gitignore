@@ -165,3 +165,6 @@ dist
 .env*
 !.env.example
 .wrangler/
+
+# cf build output
+.cloudflare/

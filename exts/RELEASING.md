@@ -48,6 +48,7 @@ Both paths run the same publish script (`npm --prefix exts run publish`) and the
 
 1. **Bump versions.** `vsce` rejects publishing a version that already exists on the Marketplace, so increment the `version` field in each `exts/zintrust-*/package.json` you intend to release (the extension pack version can stay as-is unless its content changed).
 2. **Tag and push.** Create an `exts-v*` tag (for example `exts-v1.0.0`) and push it. The workflow packages all extensions, uploads the VSIX artifacts, and publishes them to the Marketplace.
+   The publish script checks the Marketplace first and publishes extensions that do not exist yet before retrying already-published versions, so the rolling new-extension creation quota is spent on pending extensions.
 3. **Local publish (optional).** Publishing from a checkout requires a `VSCE_PAT` (OIDC only works inside GitHub Actions):
 
 ```bash

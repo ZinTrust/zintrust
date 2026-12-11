@@ -41,10 +41,14 @@ vi.mock('@node-singletons/fs', () => ({
   writeFileSync: (...args: unknown[]) => mocked.writeFileSync(...args),
 }));
 
-vi.mock('@node-singletons/path', () => ({
-  join: (...args: string[]) => mocked.join(...args),
-  dirname: (...args: [string]) => mocked.dirname(...args),
-}));
+vi.mock('@node-singletons/path', async () => {
+  const actual = await import('node:path');
+  return {
+    ...actual,
+    join: (...args: string[]) => mocked.join(...args),
+    dirname: (...args: [string]) => mocked.dirname(...args),
+  };
+});
 
 vi.mock('@config/logger', () => ({
   Logger: mocked.logger,
@@ -167,6 +171,39 @@ describe('D1ProxyCommand', () => {
 
     expect(mocked.logger.warn).toHaveBeenCalledWith(
       'D1 proxy signing will fail: the resolved project env does not expose D1_REMOTE_SECRET or APP_KEY to the Worker runtime. Signed requests will be rejected with 401 CONFIG_ERROR until one of those keys is set.'
+    );
+
+    cwdSpy.mockRestore();
+  });
+
+  it('refuses to scaffold a Wrangler config in a cf project', async () => {
+    mocked.existsSync.mockImplementation((value: string) => value === '/repo/cloudflare.config.ts');
+    const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue('/repo');
+
+    const { D1ProxyCommand } = await import('@cli/commands/D1ProxyCommand');
+    await expect(D1ProxyCommand.create().execute({})).rejects.toThrow(
+      /cloudflare\.config\.ts detected/
+    );
+
+    expect(mocked.writeFileSync).not.toHaveBeenCalled();
+    expect(mocked.spawnAndWait).not.toHaveBeenCalled();
+
+    cwdSpy.mockRestore();
+  });
+
+  it('still scaffolds when an explicit Wrangler config is passed in a cf project', async () => {
+    mocked.existsSync.mockImplementation(
+      (value: string) => value === '/repo/cloudflare.config.ts' || value === '/repo/wrangler.jsonc'
+    );
+    const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue('/repo');
+
+    const { D1ProxyCommand } = await import('@cli/commands/D1ProxyCommand');
+    await D1ProxyCommand.create().execute({ config: 'wrangler.jsonc' });
+
+    expect(mocked.writeFileSync).toHaveBeenCalledWith(
+      '/repo/wrangler.jsonc',
+      expect.any(String),
+      'utf-8'
     );
 
     cwdSpy.mockRestore();

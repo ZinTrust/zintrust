@@ -67,7 +67,7 @@ describe('StartCommand patch coverage extra', () => {
 
     await expect(
       cmd.execute({ wrangler: true, deno: true, mode: 'development' } as any)
-    ).rejects.toThrow(/Choose only one of --wrangler\/--wg, --deno, or --lambda/);
+    ).rejects.toThrow(/Choose only one of --wrangler\/--wg, --cf, --deno, or --lambda/);
   });
 
   it('covers tmp dir and tmp runner write failures', async () => {

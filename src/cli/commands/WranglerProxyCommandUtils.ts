@@ -1,5 +1,6 @@
 import type { CommandOptions, IBaseCommand } from '@cli/BaseCommand';
 import { BaseCommand } from '@cli/BaseCommand';
+import { CloudflareProjectConfig } from '@cli/cloudflare/CloudflareProjectConfig';
 import { withWranglerDevVarsSnapshot } from '@cli/cloudflare/CloudflareWranglerDevEnv';
 import {
   ensureProxyEnvLoadedForCwd,
@@ -14,9 +15,10 @@ import {
 } from '@cli/commands/ProxyScaffoldUtils';
 import { SpawnUtil } from '@cli/utils/spawn';
 import { Logger } from '@config/logger';
+import { ErrorFactory } from '@exceptions/ZintrustError';
 import { isNonEmptyString } from '@helper/index';
 import { mkdirSync, writeFileSync } from '@node-singletons/fs';
-import { dirname, join } from '@node-singletons/path';
+import { basename, dirname, join } from '@node-singletons/path';
 import type { Command } from 'commander';
 
 export type WranglerProxyCommandOptions = CommandOptions & {
@@ -43,7 +45,7 @@ type CreateWranglerProxyCommandInput<TValues, TOptions extends WranglerProxyComm
 };
 
 export const addWranglerProxyBaseOptions = (command: Command, defaultConfig: string): void => {
-  command.option('-c, --config <path>', 'Wrangler config file', defaultConfig);
+  command.option('-c, --config <path>', `Cloudflare config file (default: ${defaultConfig})`);
   command.option('--port <port>', 'Local Wrangler dev port');
   command.option('--watch', 'Auto-restart proxy on file changes');
 };
@@ -77,6 +79,37 @@ const createWranglerDevSpawnEnv = (runtimeEnv: NodeJS.ProcessEnv): NodeJS.Proces
   return env;
 };
 
+const buildWranglerDevArgs = (configPath: string, port: number | undefined): string[] => {
+  const args = ['dev', '--config', configPath];
+  if (port !== undefined) {
+    args.push('--port', String(port));
+  }
+  return args;
+};
+
+const createCfProxyError = (envName: string): Error =>
+  ErrorFactory.createCliError(
+    `Error: ${CloudflareProjectConfig.CF_CONFIG_FILE} detected. ZinTrust proxy commands currently scaffold Wrangler configuration only and will not modify a cf project. Add the ${envName} proxy Worker to cloudflare.config.ts manually, or pass --config <wrangler-file> to target a Wrangler config.`
+  );
+
+const assertWranglerProxyProject = (
+  cwd: string,
+  options: WranglerProxyCommandOptions,
+  envName: string
+): void => {
+  const explicitConfig = options.config?.trim() ?? '';
+  if (explicitConfig !== '') {
+    if (basename(explicitConfig) === CloudflareProjectConfig.CF_CONFIG_FILE) {
+      throw createCfProxyError(envName);
+    }
+    return;
+  }
+
+  if (CloudflareProjectConfig.findCfConfigPath(cwd) !== undefined) {
+    throw createCfProxyError(envName);
+  }
+};
+
 export const createWranglerProxyCommand = <TValues, TOptions extends WranglerProxyCommandOptions>(
   input: CreateWranglerProxyCommandInput<TValues, TOptions>
 ): IBaseCommand => {
@@ -87,7 +120,9 @@ export const createWranglerProxyCommand = <TValues, TOptions extends WranglerPro
     addOptions: input.addOptions,
     execute: async (options: CommandOptions): Promise<void> => {
       const typedOptions = options as TOptions;
+      const cwd = process.cwd();
 
+      assertWranglerProxyProject(cwd, typedOptions, input.envName);
       await maybeRunProxyWatchMode(typedOptions.watch);
 
       const port = parseIntOption(
@@ -95,7 +130,6 @@ export const createWranglerProxyCommand = <TValues, TOptions extends WranglerPro
           (input.defaultPort === undefined ? undefined : String(input.defaultPort)),
         'port'
       );
-      const cwd = process.cwd();
       const projectRoot = ensureProxyEnvLoadedForCwd(cwd);
 
       const entrypoint = ensureProxyEntrypoint({
@@ -139,10 +173,7 @@ export const createWranglerProxyCommand = <TValues, TOptions extends WranglerPro
       const wranglerDevVarsCwd = proxyConfigContent === undefined ? cwd : dirname(proxyConfigPath);
       const wranglerDevVarsEnvName = proxyConfigContent === undefined ? input.envName : '';
 
-      const args = ['dev', '--config', wranglerRunConfigPath];
-      if (port !== undefined) {
-        args.push('--port', String(port));
-      }
+      const args = buildWranglerDevArgs(wranglerRunConfigPath, port);
 
       const wranglerSpawnEnv = createWranglerDevSpawnEnv(process.env);
 

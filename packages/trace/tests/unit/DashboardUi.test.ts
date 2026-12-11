@@ -3,17 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { buildDashboardHtml } from '../../src/dashboard/ui';
 
 describe('buildDashboardHtml', () => {
-  it('renders wrapped payload blocks and collapsed html source markup', () => {
+  it('renders wrapped payload blocks and tabbed html preview markup', () => {
     const html = buildDashboardHtml('/trace', 'ZinTrust Test App');
 
     expect(html).toContain(
       '.code-block.wrap{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}'
     );
-    expect(html).toContain('View raw HTML source');
-    expect(html).toContain(
-      'HTML preview unavailable. The captured payload is plain text, so markup was stripped before trace capture.'
-    );
-    expect(html.indexOf('html-preview-wrap')).toBeLessThan(html.indexOf('View raw HTML source'));
+    expect(html).toContain('data-action="html-preview-tab"');
+    expect(html).toContain("tabButton('preview', 'Preview', true)");
+    expect(html).toContain("tabButton('raw', 'Raw HTML', false)");
+    expect(html).toContain('data-panel="preview"');
+    expect(html).toContain('data-panel="raw" hidden');
+    expect(html).toContain("action === 'html-preview-tab'");
+    expect(html.indexOf('data-panel="preview"')).toBeLessThan(html.indexOf('data-panel="raw" hidden'));
   });
 
   it('renders request query entries as collapsible trace items', () => {
@@ -58,7 +60,7 @@ describe('buildDashboardHtml', () => {
 
   it('renders mail html before mail text in detail stacks', () => {
     const html = buildDashboardHtml('/trace', 'ZinTrust Test App');
-    const htmlIndex = html.indexOf("renderPayload('Mail Html', content.html)");
+    const htmlIndex = html.indexOf("renderPayload('Mail Html', content.html, { asHtml: true })");
     const textIndex = html.indexOf("renderPayload('Mail Text', content.text)");
 
     expect(htmlIndex).toBeGreaterThan(-1);

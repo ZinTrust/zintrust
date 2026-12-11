@@ -103,12 +103,32 @@ const storeNonce = async (keyId: string, nonce: string, ttlMs: number): Promise<
   return true;
 };
 
-const getBodyRecord = (req: IRequest): Record<string, unknown> => {
-  const body = req.getBody?.() ?? req.body;
-  if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
-    return body as Record<string, unknown>;
+const parseBodyRecord = (value: unknown): Record<string, unknown> | undefined => {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
   }
-  return {};
+  return undefined;
+};
+
+const parseRawBodyRecord = (rawText: string): Record<string, unknown> | undefined => {
+  try {
+    return parseBodyRecord(JSON.parse(rawText) as unknown);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Prefer the raw signed payload over req.getBody(): global body sanitizers can
+ * strip markup (e.g. mail HTML) before it reaches the ingest handler.
+ */
+const getBodyRecord = (req: IRequest): Record<string, unknown> => {
+  const rawText = req.context?.['rawBodyText'];
+  if (typeof rawText === 'string') {
+    const parsed = parseRawBodyRecord(rawText);
+    if (parsed !== undefined) return parsed;
+  }
+  return parseBodyRecord(req.getBody?.() ?? req.body) ?? {};
 };
 
 const getRawBody = (req: IRequest): string => {

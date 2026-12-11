@@ -1,4 +1,8 @@
 /**
+ * Test-only configuration for the Vitest/Miniflare harness (@cloudflare/vitest-plugin).
+ * The deployed Worker is configured in cloudflare.config.ts with cf.
+ * Update this file only for bindings and assets that tests need.
+ *
  * For more details on how to configure Wrangler, refer to:
  * https://developers.cloudflare.com/workers/wrangler/configuration/
  */
