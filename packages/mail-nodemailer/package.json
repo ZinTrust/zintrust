@@ -36,7 +36,7 @@
     "adapter"
   ],
   "dependencies": {
-    "nodemailer": "^10.6.0"
+    "nodemailer": "^10.6.3"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
