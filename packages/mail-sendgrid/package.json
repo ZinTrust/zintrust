@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/mail-sendgrid",
-  "version": "5.1.1",
+  "version": "5.2.1",
   "description": "SendGrid mail driver for ZinTrust.",
   "private": false,
   "type": "module",

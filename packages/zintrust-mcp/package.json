@@ -1,30 +1,30 @@
 {
-	"name": "zintrust-mcp",
-	"version": "5.1.1",
-	"private": true,
-	"type": "module",
-	"scripts": {
-		"deploy": "cf deploy",
-		"dev": "cf dev",
-		"start": "cf dev",
-		"test": "vitest",
-		"cf-typegen": "cf workers types"
-	},
-	"devDependencies": {
-		"@cloudflare/vite-plugin": "^2.0.3",
-		"@cloudflare/vitest-plugin": "^1.4.3",
-		"@types/node": "^26.6.6",
-		"cf": "^1.1.0",
-		"typescript": "^5.5.2",
-		"vite": "^8.4.2",
-		"vitest": "~5.0.3"
-	},
-	"dependencies": {
-		"@modelcontextprotocol/server": "^2.4.0",
-		"agents": "^0.33.0",
-		"zod": "^4.6.7"
-	},
-	"peerDependencies": {
-		"@zintrust/core": "*"
-	}
+  "name": "zintrust-mcp",
+  "version": "5.2.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "cf deploy",
+    "dev": "cf dev",
+    "start": "cf dev",
+    "test": "vitest",
+    "cf-typegen": "cf workers types"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.3",
+    "@cloudflare/vitest-plugin": "^1.4.3",
+    "@types/node": "^26.6.6",
+    "cf": "^1.1.0",
+    "typescript": "^5.5.2",
+    "vite": "^8.4.2",
+    "vitest": "~5.0.3"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "agents": "^0.33.0",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@zintrust/core": "*"
+  }
 }
