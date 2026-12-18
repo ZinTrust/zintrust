@@ -682,14 +682,43 @@ const performModelSave = async (
 const performModelDelete = async (
   model: IModel,
   config: ModelConfig,
+  attrs: Record<string, unknown>,
   getDb: () => IDatabase,
-  isExists: boolean
+  context: {
+    exists: () => boolean;
+    setExists: (value: boolean) => void;
+    dirtyFields: Set<string>;
+  },
+  mode: 'soft' | 'hard'
 ): Promise<boolean> => {
+  if (!context.exists()) return false;
+
   const db = getDb();
-  if (!isExists || db === undefined) return false;
+  if (db === undefined) return false;
+
+  // Never issue an unfiltered write: a hydrated model without a primary key
+  // must not delete (or soft-delete) every row in the table.
+  const key = config.primaryKey?.key ?? 'id';
+  const id = attrs[key];
+  if (isMissingPrimaryKeyValue(id)) return false;
 
   await runObservers(config, 'deleting', model);
-  emitTraceModelEvent('delete', config, model.getAttributes());
+
+  const builder = QueryBuilder.create(config.table, db, buildSoftDeleteOptions(config));
+  builder.where(key, '=', id);
+
+  if (mode === 'soft') {
+    const column = config.deleteAtColumn ?? 'deleted_at';
+    const deletedAt = new Date().toISOString();
+    await builder.update({ [column]: deletedAt });
+    attrs[column] = deletedAt;
+    context.dirtyFields.add(column);
+  } else {
+    await builder.delete();
+    context.setExists(false);
+  }
+
+  emitTraceModelEvent('delete', config, attrs);
   await runObservers(config, 'deleted', model);
   return true;
 };
@@ -796,23 +825,32 @@ const createLifecycleApi = (
       getOriginal: context.getOriginal,
     }),
   delete: async (): Promise<boolean> =>
-    performModelDelete(context.getModel(), config, getDb, context.exists()),
+    performModelDelete(
+      context.getModel(),
+      config,
+      attrs,
+      getDb,
+      context,
+      config.softDeletes === true ? 'soft' : 'hard'
+    ),
   restore: async (): Promise<boolean> => {
     if (config.softDeletes !== true || !context.exists()) return false;
-    await Promise.resolve();
+    const db = getDb();
+    if (db === undefined) return false;
+    const key = config.primaryKey?.key ?? 'id';
+    const id = attrs[key];
+    if (isMissingPrimaryKeyValue(id)) return false;
+
     const deleteAtColumn = config.deleteAtColumn ?? 'deleted_at';
+    const builder = QueryBuilder.create(config.table, db, buildSoftDeleteOptions(config));
+    await builder.where(key, '=', id).update({ [deleteAtColumn]: null });
+
     attrs[deleteAtColumn] = null;
     context.dirtyFields.add(deleteAtColumn);
     return true;
   },
-  forceDelete: async (): Promise<boolean> => {
-    if (!context.exists()) return false;
-    const model = context.getModel();
-    await runObservers(config, 'deleting', model);
-    emitTraceModelEvent('delete', config, attrs);
-    await runObservers(config, 'deleted', model);
-    return true;
-  },
+  forceDelete: async (): Promise<boolean> =>
+    performModelDelete(context.getModel(), config, attrs, getDb, context, 'hard'),
   isDeleted: (): boolean => {
     if (config.softDeletes !== true) return false;
     const deleteAtColumn = config.deleteAtColumn ?? 'deleted_at';
@@ -934,7 +972,10 @@ export const query = (table: string, connection?: string): IQueryBuilder => {
 
 const buildSoftDeleteOptions = (config: ModelConfig): QueryBuilderOptions | undefined => {
   if (config.softDeletes !== true) return undefined;
-  return { softDeleteColumn: 'deleted_at', softDeleteMode: 'exclude' };
+  return {
+    softDeleteColumn: config.deleteAtColumn ?? 'deleted_at',
+    softDeleteMode: 'exclude',
+  };
 };
 
 /**

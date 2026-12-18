@@ -1,6 +1,6 @@
 # Migrating Laravel applications to ZinTrust
 
-`@zintrust/laravel-to-zintrust` is a local MCP server that analyzes a Laravel codebase and helps you move it to ZinTrust. It is deliberately two-phase: analysis never changes the Laravel repository, and generation writes only into an existing ZinTrust app you already created with `zin new`.
+Turn your Laravel PHP backend into a TypeScript API that runs on Cloudflare. The Laravel-to-ZinTrust MCP analyzes your app, maps every migration, model and route, and generates reviewable ZinTrust scaffolds — no PHP is executed, and nothing changes until you approve it. It is deliberately two-phase: analysis never changes the Laravel repository, and generation writes only into an existing ZinTrust app you already created with `zin new`.
 
 ## What it inventories
 

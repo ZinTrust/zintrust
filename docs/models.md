@@ -604,6 +604,12 @@ await user.save();
 await user.delete();
 ```
 
+`model.delete()` writes through the model's query builder, filtered by the primary key
+(`primaryKey.key` or `id`). It is a no-op returning `false` when the model is not persisted or
+its primary key is missing, so it can never issue an unfiltered table-wide delete. With
+`softDeletes: true` it sets the delete-at column instead of removing the row; `restore()` clears
+it and `forceDelete()` removes the row permanently.
+
 ## RETURNING with Models
 
 The `.return()` method (see [Query Builder](./query-builder.md#returning-clause-insert--update--delete)) works seamlessly with model-backed queries to get back inserted/updated/deleted rows:

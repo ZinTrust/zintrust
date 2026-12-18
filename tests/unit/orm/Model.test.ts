@@ -27,6 +27,7 @@ type MockBuilder = {
   count: ReturnType<typeof vi.fn>;
   insert: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
+  delete: ReturnType<typeof vi.fn>;
   table: string;
 };
 
@@ -61,6 +62,7 @@ vi.mock('@orm/QueryBuilder', () => {
         count: vi.fn(async () => 42),
         insert: vi.fn(async () => ({ id: 1, affectedRows: 1 })),
         update: vi.fn(async () => undefined),
+        delete: vi.fn(async () => undefined),
       };
       lastBuilder = builder;
       return builder;
@@ -315,12 +317,20 @@ describe('Model', () => {
 
   it('delete returns false when not exists; true when exists and db present', async (): Promise<void> => {
     const TestModel = Model.define({ ...baseConfig, casts: {} });
-    const m = TestModel.make({ name: 'A' });
+    const qb = (await import('@orm/QueryBuilder')) as unknown as {
+      __getLastBuilder: () => MockBuilder | undefined;
+    };
+    const m = TestModel.hydrate({ id: 1, name: 'A' });
+    m.setExists(false);
 
     await expect(m.delete()).resolves.toBe(false);
+    expect(qb.__getLastBuilder()?.delete).not.toHaveBeenCalled();
 
     m.setExists(true);
     await expect(m.delete()).resolves.toBe(true);
+    expect(qb.__getLastBuilder()?.where).toHaveBeenCalledWith('id', '=', 1);
+    expect(qb.__getLastBuilder()?.delete).toHaveBeenCalledTimes(1);
+    expect(m.exists()).toBe(false);
   });
 
   it('find returns null when missing, otherwise returns an existing model', async (): Promise<void> => {
@@ -852,6 +862,7 @@ describe('Model', () => {
     expect(created).toHaveBeenCalledTimes(1);
     expect(saved).toHaveBeenCalledTimes(1);
 
+    m.setAttribute('id', 1);
     m.setExists(true);
     await m.delete();
     expect(deleting).toHaveBeenCalledTimes(1);
