@@ -28,6 +28,14 @@ sqliteDescribe('patch coverage: Model soft deletes + query wrappers', () => {
   beforeEach(async () => {
     await resetDatabase();
     useDatabase({ driver: 'sqlite', database: ':memory:' }, 'default');
+    await useDatabase().query(
+      'CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, deleted_at TEXT)',
+      []
+    );
+    await useDatabase().query(
+      'INSERT INTO users (id, name, deleted_at) VALUES (?, ?, ?)',
+      [1, 'Alice', '2024-01-01T00:00:00.000Z']
+    );
   });
 
   afterEach(() => {
@@ -51,6 +59,9 @@ sqliteDescribe('patch coverage: Model soft deletes + query wrappers', () => {
     expect(await m.restore()).toBe(true);
     expect(m.isDirty('deleted_at')).toBe(true);
     expect(m.isDeleted()).toBe(false);
+
+    const rows = await useDatabase().query('SELECT deleted_at FROM users WHERE id = ?', [1]);
+    expect(rows[0]?.['deleted_at']).toBeNull();
   });
 
   it('forceDelete() runs observers when model exists', async () => {
@@ -75,6 +86,9 @@ sqliteDescribe('patch coverage: Model soft deletes + query wrappers', () => {
 
     expect(await m.forceDelete()).toBe(true);
     expect(calls).toEqual(['deleting', 'deleted']);
+
+    const rows = await useDatabase().query('SELECT id FROM users WHERE id = ?', [1]);
+    expect(rows).toHaveLength(0);
   });
 
   it('emits traced model changes on update save', async () => {
@@ -84,11 +98,6 @@ sqliteDescribe('patch coverage: Model soft deletes + query wrappers', () => {
         __zintrust_trace_model_emit__?: typeof emit;
       }
     ).__zintrust_trace_model_emit__ = emit;
-    await useDatabase().query(
-      'CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)',
-      []
-    );
-    await useDatabase().query('INSERT INTO users (id, name) VALUES (?, ?)', [1, 'Alice']);
 
     const m = Model.make(
       {
