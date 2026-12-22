@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/core",
-  "version": "5.4.1",
+  "version": "5.4.3",
   "description": "Production-grade TypeScript backend framework for JavaScript",
   "homepage": "https://zintrust.com",
   "repository": {
@@ -402,7 +402,7 @@
     "axios": "^1.20.0",
     "@grpc/grpc-js": "^1.14.5",
     "source-map-js": "^1.2.2",
-    "tedious": "^20.3.8",
+    "tedious": "^20.4.1",
     "form-data": "^4.0.6",
     "js-yaml": "^4.2.0",
     "tmp": "^0.2.7",
@@ -424,7 +424,7 @@
     "teeny-request": "10.1.2",
     "braces": "^3.0.3",
     "lodash": "^4.17.21",
-    "semver": "^7.6.3",
+    "semver": "^7.8.6",
     "ws": "^8.21.0",
     "micromatch": "^4.0.8",
     "brace-expansion": "^5.0.13",

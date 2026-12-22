@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/db-d1",
-  "version": "5.4.1",
+  "version": "5.4.3",
   "description": "Cloudflare D1 database adapter for ZinTrust.",
   "private": false,
   "type": "module",

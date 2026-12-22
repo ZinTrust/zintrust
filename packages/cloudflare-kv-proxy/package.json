@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/cloudflare-kv-proxy",
-  "version": "5.4.1",
+  "version": "5.4.3",
   "description": "Cloudflare KV proxy package for ZinTrust.",
   "type": "module",
   "private": false,
