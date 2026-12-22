@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/storage-gcs",
-  "version": "5.4.1",
+  "version": "5.4.3",
   "description": "Google Cloud Storage driver for ZinTrust.",
   "private": false,
   "type": "module",
