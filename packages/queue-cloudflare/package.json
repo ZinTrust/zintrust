@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/queue-cloudflare",
-  "version": "5.4.3",
+  "version": "5.4.4",
   "description": "Cloudflare Queues driver for ZinTrust.",
   "private": false,
   "type": "module",
