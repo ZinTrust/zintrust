@@ -158,6 +158,24 @@ describe('middleware config (coverage extras)', () => {
     expect(config.route['jwt']).toBe(jwtOverride);
   });
 
+  it('does not create the default bulletproof middleware when the project overrides it', () => {
+    const bulletproofOverride = vi.fn(async (_req, _res, next) => {
+      await next();
+    });
+
+    vi.mocked(StartupConfigFileRegistry.get).mockReturnValueOnce({
+      skipPaths: ['/from-config'],
+      route: {
+        bulletproof: bulletproofOverride,
+      },
+    });
+
+    const config = createMiddlewareConfig();
+
+    expect(bulletproofCreateMock).not.toHaveBeenCalled();
+    expect(config.route['bulletproof']).toBe(bulletproofOverride);
+  });
+
   it('passes responder overrides into built-in middleware factories', () => {
     const authResponder = vi.fn(async () => undefined);
     const jwtResponder = vi.fn(async () => undefined);

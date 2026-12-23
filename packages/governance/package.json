@@ -1,6 +1,6 @@
 {
   "name": "@zintrust/governance",
-  "version": "5.4.3",
+  "version": "5.4.4",
   "description": "ESLint and governance tooling package for ZinTrust.",
   "private": false,
   "type": "module",

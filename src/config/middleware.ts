@@ -363,7 +363,8 @@ const resolveMiddlewareResponders = (
 
 function createSharedMiddlewares(
   loadMiddlewareConfig: Partial<MiddlewaresType>,
-  responders: MiddlewareResponderConfig
+  responders: MiddlewareResponderConfig,
+  projectRoute: Record<string, Middleware>
 ): SharedMiddlewares {
   const rateLimits = createRateLimitMiddlewares(loadMiddlewareConfig, responders);
   const validations = createValidationMiddlewares(responders);
@@ -380,7 +381,12 @@ function createSharedMiddlewares(
     }),
     auth: AuthMiddleware.create({ onUnauthorized: responders.auth }),
     jwt: JwtAuthMiddleware.create({ onUnauthorized: responders.jwt }),
-    bulletproof: BulletproofAuthMiddleware.create({ onUnauthorized: responders.bulletproof }),
+    // Do not build the default in-memory Bulletproof middleware when the project
+    // supplies its own override; production would log a nonce warning for an
+    // instance that is never registered.
+    bulletproof:
+      projectRoute['bulletproof'] ??
+      BulletproofAuthMiddleware.create({ onUnauthorized: responders.bulletproof }),
     ...validations,
   } satisfies SharedMiddlewares);
 }
@@ -516,9 +522,9 @@ export function createMiddlewareConfig(): MiddlewareConfigType {
   };
 
   const responders = resolveMiddlewareResponders(effectiveMiddlewareConfig);
-  const shared = createSharedMiddlewares(effectiveMiddlewareConfig, responders);
-  const projectGlobal = resolveProjectGlobalMiddlewares(effectiveMiddlewareConfig);
   const projectRoute = resolveProjectRouteMiddlewares(effectiveMiddlewareConfig);
+  const shared = createSharedMiddlewares(effectiveMiddlewareConfig, responders, projectRoute);
+  const projectGlobal = resolveProjectGlobalMiddlewares(effectiveMiddlewareConfig);
   const resolvedShared = applySharedMiddlewareOverrides(shared, projectRoute);
   const routeMiddlewareRegistry = createRouteMiddlewareRegistry(
     resolvedShared,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-22
+
+### Core
+
+- Skip constructing the default in-memory `bulletproof` middleware when a project supplies a `route.bulletproof` override in `config/middleware.ts`. In production this removes the spurious per-process nonce warning emitted for a default middleware instance that is immediately replaced and never registered.
+- Add a regression test in `tests/unit/config/middleware.skipPaths.coverage.test.ts` verifying the default `BulletproofAuthMiddleware.create` is not called when overridden.
+
 ## 2026-11-30
 
 ### Core
